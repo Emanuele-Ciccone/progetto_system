@@ -1,22 +1,45 @@
 # AROL multi-agent assistant (SDP project Q2)
 
-Operator scans the QR code on the machine -> opens the user manual + an AI chatbot.
-The chatbot routes each question to a specialized agent:
+Operator scans the QR code on the machine -> opens the machine page (manual + chatbot).
+The chatbot answers using specialized agents over heterogeneous sources:
 
-- doc       : RAG over the PDF manuals (answers with page citations)
-- telemetry : machine health from IoT data
-- business  : orders, quotes, contracts from the corporate DB (not connected yet)
+- documentation : RAG over the machine-specific PDF manuals (answers with page citations)
+- telemetry     : telemetry snapshots, alarms, maintenance tickets
+- commercial    : quotes, revisions, orders
+
+Every request is scoped to the user's company and visibility (full / technician / commercial).
+Rules and API: docs/API_CONTRACT.md.
 
 ## Layout
 
-    frontend/      React UI (QR route, PDF viewer, chat)      owner: A
-    gateway/       sessions, proxy to orchestrator, QR, PDFs  owner: A
-    orchestrator/  LangGraph router + agents, SSE API         owner: B
-    data/manuals/  PDF manuals to index (not generated)
-    data/telemetry synthetic telemetry CSV (generated)
-    docs/API_CONTRACT.md   the interface between the two halves
+    frontend/        React UI (QR route, PDF viewer, chat)        owner: A
+    gateway/         sessions, users, proxy, QR, manuals          owner: A
+    orchestrator/    agents, routing, access control, SSE API     owner: B
+    scripts/         shared tools (DB build)
+    docs/            API contract and shared conventions
+    data/            generated files (DB, vector index), not committed
+    Project-Q2-DataBase/   AROL dataset, not committed
+
+## Setup (both)
+
+1. Copy the AROL dataset folder to `Project-Q2-DataBase/` in the repo root.
+   It must contain `AROL_Q2_synthetic_fleet_dataset.xlsx` and `manuals/`.
+   Never commit it (already in .gitignore).
+
+2. Build the shared SQLite DB `data/arol.db`:
+
+       uv run scripts/build_db.py
+
+   or, without uv:
+
+       pip install pandas openpyxl
+       python scripts/build_db.py
+
+   Rebuild it whenever the dataset changes.
 
 ## Orchestrator: run
+
+Work in progress: being migrated from synthetic data to the AROL dataset.
 
 Requirements: uv (https://docs.astral.sh/uv/), Ollama with the models:
 
@@ -26,24 +49,10 @@ Requirements: uv (https://docs.astral.sh/uv/), Ollama with the models:
 Then:
 
     cd orchestrator
-    cp .env.example .env              # pick LLM / embedding model
+    cp .env.example .env
     uv sync
-    uv run python -m app.gen_telemetry  # synthetic telemetry
-    uv run python -m app.ingest         # index data/manuals/*.pdf
     uv run --env-file .env fastapi dev --port 8001
 
-Try it:
-
-    curl -N -X POST localhost:8001/chat -H 'content-type: application/json' \
-      -d '{"session_id":"t1","machine_id":"EQ-002","message":"torque status?"}'
-
-Tests (no LLM needed, use a fake model):
+Tests:
 
     uv run pytest
-
-## Data formats
-
-- data/manuals/*.pdf : any PDF; chunks keep {doc: file name, page: 1-based}.
-- data/telemetry/telemetry.csv :
-  timestamp,machine_id,head,torque_nm,angle_deg,speed_cpm,alarm
-  (alarm empty = none). Machines EQ-001 (healthy) and EQ-002 (torque drift).
