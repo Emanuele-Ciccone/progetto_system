@@ -21,12 +21,84 @@ const AGENT_META: Record<AgentType, { label: string; badgeClass: string; icon: R
   commercial: { label: 'Commercial-Agent (Ordini)', badgeClass: 'bg-amber-600/20 text-amber-300 border-amber-500/40', icon: <Briefcase className="w-3.5 h-3.5" /> },
 };
 
-function MachineWorkspace() {
+// --- NUOVO COMPONENTE: Schermata di Login ---
+function LoginScreen({ onLoginSuccess }: { onLoginSuccess: (userId: string, role: string) => void }) {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsLoading(true);
+    setError('');
+
+    try {
+      const res = await fetch(`${GATEWAY_URL}/api/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+      });
+
+      if (!res.ok) throw new Error('Credenziali non valide');
+
+      const data = await res.json();
+      onLoginSuccess(data.user_id, data.role);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Errore di login');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  return (
+    <div className="flex items-center justify-center h-screen bg-slate-950 px-4">
+      <form onSubmit={handleLogin} className="w-full max-w-sm bg-slate-900 border border-slate-800 p-8 rounded-2xl shadow-xl">
+        <div className="flex justify-center mb-6 text-blue-500">
+          <Cpu className="w-12 h-12" />
+        </div>
+        <h2 className="text-2xl font-bold text-white text-center mb-6">AROL Accesso Flotta</h2>
+        
+        {error && <div className="mb-4 p-3 bg-red-900/40 border border-red-800 text-red-300 text-sm rounded-lg text-center">{error}</div>}
+
+        <div className="space-y-4 mb-6">
+          <input
+            type="text"
+            placeholder="Nome Utente (es. tech)"
+            value={username}
+            onChange={e => setUsername(e.target.value)}
+            className="w-full bg-slate-950 text-slate-100 px-4 py-3 rounded-xl border border-slate-800 focus:border-blue-500 outline-none"
+            required
+          />
+          <input
+            type="password"
+            placeholder="Password (es. tech123)"
+            value={password}
+            onChange={e => setPassword(e.target.value)}
+            className="w-full bg-slate-950 text-slate-100 px-4 py-3 rounded-xl border border-slate-800 focus:border-blue-500 outline-none"
+            required
+          />
+        </div>
+        <button
+          type="submit"
+          disabled={isLoading}
+          className="w-full py-3 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-xl transition"
+        >
+          {isLoading ? 'Autenticazione...' : 'Accedi'}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function MachineWorkspace({ user }: { user: { id: string, role: string } }) {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const machineId = id || 'MCH-0004';
   
-  const [userId, setUserId] = useState<string>('USR-012');
+// 2. RIMUOVAMO: const [userId, setUserId] = useState<string>('USR-012');
+  // Usiamo direttamente user.id passato dalle props
+
   const [sessionId, setSessionId] = useState<string>(() => localStorage.getItem(`arol_session_${machineId}`) || `sess-${Date.now()}`);
   const [useMock, setUseMock] = useState<boolean>(true);
   const [mobileTab, setMobileTab] = useState<'chat' | 'pdf'>('chat');
@@ -34,8 +106,9 @@ function MachineWorkspace() {
   const [pdfDoc, setPdfDoc] = useState<string>('17478_manual_EN.pdf');
   const [showQrModal, setShowQrModal] = useState<boolean>(false);
 
+  // 3. Aggiorniamo il messaggio di benvenuto per usare user.id e user.role reali
   const [messages, setMessages] = useState<ChatMessage[]>([
-    { id: 'welcome', role: 'assistant', content: `Connesso alla macchina ${machineId} come utente ${userId}.`, agent: 'documentation' },
+    { id: 'welcome', role: 'assistant', content: `Connesso alla macchina ${machineId} come utente ${user.id} (Ruolo: ${user.role}).`, agent: 'documentation' },
   ]);
   const [input, setInput] = useState<string>('');
   const [isSending, setIsSending] = useState<boolean>(false);
@@ -77,7 +150,7 @@ function MachineWorkspace() {
 
     try {
       if (useMock) await streamMockChat(textToSend, handleSSEEvent, handleLatency);
-      else await streamGatewayChat({ sessionId, userId, machineId, message: textToSend }, handleSSEEvent, handleLatency);
+      else await streamGatewayChat({ sessionId, userId: user.id, machineId, message: textToSend }, handleSSEEvent, handleLatency);
     } catch (err) {
       setMessages((prev) => prev.map((m) => m.id === assistantMsgId ? { ...m, content: `Errore Gateway: ${err}`, isStreaming: false } : m));
     } finally {
@@ -97,19 +170,37 @@ function MachineWorkspace() {
                 <option value="MCH-0004">MCH-0004</option>
                 <option value="MCH-0008">MCH-0008</option>
               </select>
-              <select value={userId} onChange={(e) => setUserId(e.target.value)} className="bg-slate-800 text-xs font-mono font-semibold px-2 py-1 rounded border border-slate-700 text-amber-400">
-                <option value="USR-001">USR-001 (Full)</option>
-                <option value="USR-012">USR-012 (Tech)</option>
-              </select>
+                  <div className="bg-slate-800 text-xs font-mono font-semibold px-3 py-1.5 rounded border border-slate-700 text-amber-400 flex items-center gap-2">
+                <span>{user.id}</span>
+                <span className="opacity-50">|</span>
+                <span className="uppercase text-[10px] tracking-wider">{user.role}</span>
+              </div>
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <button onClick={() => setUseMock(!useMock)} className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border ${useMock ? 'bg-amber-500/15 text-amber-300 border-amber-500/40' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'}`}>
-            {useMock ? <WifiOff className="w-4 h-4" /> : <Wifi className="w-4 h-4" />} {useMock ? 'Mock' : 'Live'}
-          </button>
-          <button onClick={() => setShowQrModal(true)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs bg-slate-800 border border-slate-700"><QrCode className="w-4 h-4 text-blue-400" /> QR</button>
-        </div>
+    {/* Controlli Mock / Live Gateway + QR Code */}
+    <div className="flex items-center gap-2">
+      <button
+        onClick={() => setUseMock(!useMock)}
+        className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+          useMock
+            ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+            : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+        }`}
+        title="Passa tra stream simulato (Mock) e Gateway FastAPI reale"
+      >
+        {useMock ? <WifiOff className="w-4 h-4" /> : <Wifi className="w-4 h-4" />}
+        <span>{useMock ? 'Mock SSE' : 'Live Gateway'}</span>
+      </button>
+
+      <button
+        onClick={() => setShowQrModal(true)}
+        className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-700 transition cursor-pointer"
+      >
+        <QrCode className="w-4 h-4 text-blue-400" />
+        <span className="hidden sm:inline">QR Macchina</span>
+      </button>
+    </div>
       </header>
 
       <main className="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
@@ -187,13 +278,22 @@ function MachineWorkspace() {
   );
 }
 
+// --- AGGIORNAMENTO: App Principale ---
 export default function App() {
+  const [currentUser, setCurrentUser] = useState<{ id: string, role: string } | null>(null);
+
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/machines/:id" element={<MachineWorkspace />} />
-        <Route path="*" element={<Navigate to="/machines/MCH-0004" replace />} />
-      </Routes>
+      {/* Se l'utente non è loggato, mostra sempre il Login, indipendentemente dall'URL del QR */}
+      {!currentUser ? (
+        <LoginScreen onLoginSuccess={(id, role) => setCurrentUser({ id, role })} />
+      ) : (
+        <Routes>
+          {/* Passiamo l'utente loggato al Workspace */}
+          <Route path="/machines/:id" element={<MachineWorkspace user={currentUser} />} />
+          <Route path="*" element={<Navigate to="/machines/MCH-0004" replace />} />
+        </Routes>
+      )}
     </BrowserRouter>
   );
 }

@@ -2,6 +2,7 @@ import io
 import json
 import os
 import uuid
+import hashlib
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -45,6 +46,27 @@ class SessionResponse(BaseModel):
     machine_id: str
     user_id: str
     history: List[dict]
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+# Database fittizio con password protette da hash (SHA-256) per simulare un sistema sicuro.
+# In produzione, queste query andrebbero fatte su data/arol.db
+MOCK_USERS_DB = {
+    "admin": {
+        "user_id": "USR-001", 
+        "role": "full",
+        # Hash di 'admin123'
+        "password_hash": hashlib.sha256("admin123".encode()).hexdigest() 
+    },
+    "tech": {
+        "user_id": "USR-012", 
+        "role": "technician",
+        # Hash di 'tech123'
+        "password_hash": hashlib.sha256("tech123".encode()).hexdigest()
+    }
+}
 
 # --- Endpoint ---
 
@@ -160,3 +182,28 @@ async def generate_machine_qr(machine_id: str, base_url: Optional[str] = None):
     buf = io.BytesIO()
     qr.make_image(fill_color="black", back_color="white").save(buf, format="PNG")
     return Response(content=buf.getvalue(), media_type="image/png")
+
+@app.post("/api/login")
+async def login(credentials: LoginRequest):
+    """
+    Autentica l'utente confrontando l'hash della password fornita 
+    con l'hash salvato nel sistema.
+    """
+    user = MOCK_USERS_DB.get(credentials.username)
+    
+    if not user:
+        raise HTTPException(status_code=401, detail="Utente non trovato")
+        
+    input_hash = hashlib.sha256(credentials.password.encode()).hexdigest()
+    
+    if input_hash != user["password_hash"]:
+        raise HTTPException(status_code=401, detail="Password errata")
+        
+    # Generiamo un token di sessione univoco per questo login
+    session_token = str(uuid.uuid4())
+    
+    return {
+        "session_token": session_token,
+        "user_id": user["user_id"],
+        "role": user["role"]
+    }
