@@ -6,6 +6,7 @@ __pycache__/
 node_modules/
 dist/
 .DS_Store
+gateway/gateway.db
 
 # AROL dataset and manuals: course use only, never commit
 Project-Q2-DataBase/

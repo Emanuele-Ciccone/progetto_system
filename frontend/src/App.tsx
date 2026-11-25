@@ -259,21 +259,42 @@ function MachineWorkspace({ user, onLogout }: { user: AuthUser; onLogout: () => 
   const isUnauthorizedMachine = !loadingMachines && Boolean(id) && machines.length > 0 && !activeMachine;
 
   // Resetta sessione e messaggio di benvenuto quando cambia macchina
+// Carica sessione e cronologia persistente quando cambia macchina
   useEffect(() => {
     if (!activeMachine) return;
+    let active = true;
+
     const storageKey = `arol_session_${user.user_id}_${activeMachine.machineId}`;
     const existing = localStorage.getItem(storageKey) || `sess-${Date.now()}`;
     localStorage.setItem(storageKey, existing);
     setSessionId(existing);
     setPdfPage(1);
-    setMessages([
-      {
-        id: `welcome-${activeMachine.machineId}`,
-        role: 'assistant',
-        content: `Connesso a ${activeMachine.machineId} (S/N ${activeMachine.serialNumber} · ${activeMachine.modelCode || activeMachine.modelId}) come ${user.first_name} ${user.last_name} [${user.visibility}].`,
-        agent: 'documentation',
-      },
-    ]);
+
+    const welcomeMsg: ChatMessage = {
+      id: `welcome-${activeMachine.machineId}`,
+      role: 'assistant',
+      content: `Connesso a ${activeMachine.machineId} (S/N ${activeMachine.serialNumber} · ${activeMachine.modelCode || activeMachine.modelId}) come ${user.first_name} ${user.last_name} [${user.visibility}].`,
+      agent: 'documentation',
+    };
+
+    fetch(
+      `${GATEWAY_URL}/api/history/${encodeURIComponent(existing)}?user_id=${encodeURIComponent(
+        user.user_id
+      )}`
+    )
+      .then((res) => (res.ok ? res.json() : { history: [] }))
+      .then((data) => {
+        if (!active) return;
+        const saved: ChatMessage[] = data.history || [];
+        setMessages(saved.length > 0 ? [welcomeMsg, ...saved] : [welcomeMsg]);
+      })
+      .catch(() => {
+        if (active) setMessages([welcomeMsg]);
+      });
+
+    return () => {
+      active = false;
+    };
   }, [activeMachine?.machineId, user.user_id]);
 
   useEffect(() => {

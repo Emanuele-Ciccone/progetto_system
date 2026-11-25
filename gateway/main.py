@@ -34,7 +34,77 @@ TEST_PASSWORD = os.getenv("GATEWAY_TEST_PASSWORD", "arol2026")
 
 # 2. Storage in-memory per sessioni e cronologia chat
 # Cronologia chat in memoria per sessione
-chat_sessions: Dict[str, List[dict]] = {}
+GATEWAY_DB_PATH = Path(__file__).resolve().parent / "gateway.db"
+
+
+def get_gateway_db() -> sqlite3.Connection:
+    conn = sqlite3.connect(GATEWAY_DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_gateway_db() -> None:
+    conn = get_gateway_db()
+    try:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS chat_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                machine_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                agent TEXT,
+                sources_json TEXT,
+                is_denied INTEGER DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_chat_session_user ON chat_messages (session_id, user_id)"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def save_chat_message(
+    session_id: str,
+    user_id: str,
+    machine_id: str,
+    role: str,
+    content: str,
+    agent: Optional[str] = None,
+    sources: Optional[List[dict]] = None,
+    is_denied: bool = False,
+) -> None:
+    conn = get_gateway_db()
+    try:
+        conn.execute(
+            """
+            INSERT INTO chat_messages (session_id, user_id, machine_id, role, content, agent, sources_json, is_denied)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                session_id,
+                user_id,
+                machine_id,
+                role,
+                content,
+                agent,
+                json.dumps(sources or []),
+                1 if is_denied else 0,
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+# Inizializza la tabella all'avvio del modulo
+init_gateway_db()
 
 
 # --- Modelli Pydantic ---
@@ -206,10 +276,14 @@ async def proxy_chat(req: ChatRequest):
         conn.close()
 
     session_id = req.session_id or str(uuid.uuid4())
-    if session_id not in chat_sessions:
-        chat_sessions[session_id] = []
 
-    chat_sessions[session_id].append({"role": "user", "content": req.message})
+    save_chat_message(
+    session_id=session_id,
+    user_id=req.user_id,
+    machine_id=req.machine_id,
+    role="user",
+    content=req.message,
+)
 
     payload = {
         "session_id": session_id,
@@ -254,14 +328,15 @@ async def proxy_chat(req: ChatRequest):
                                 pass
 
             if assistant_text:
-                chat_sessions[session_id].append(
-                    {
-                        "role": "assistant",
-                        "content": assistant_text,
-                        "agent": active_agent,
-                        "sources": sources,
-                        "denied": is_denied,
-                    }
+                save_chat_message(
+                    session_id=session_id,
+                    user_id=req.user_id,
+                    machine_id=req.machine_id,
+                    role="assistant",
+                    content=assistant_text,
+                    agent=active_agent,
+                    sources=sources,
+                    is_denied=is_denied,
                 )
         except httpx.RequestError as exc:
             err_msg = f"Impossibile contattare l'Orchestrator ({exc})."
@@ -280,8 +355,47 @@ async def proxy_chat(req: ChatRequest):
 
 
 @app.get("/api/history/{session_id}")
-async def get_chat_history(session_id: str):
-    return {"session_id": session_id, "history": chat_sessions.get(session_id, [])}
+async def get_chat_history(session_id: str, user_id: str = Query(...)):
+    conn = get_gateway_db()
+    try:
+        rows = conn.execute(
+            """
+            SELECT id, role, content, agent, sources_json, is_denied, created_at
+            FROM chat_messages
+            WHERE session_id = ? AND user_id = ?
+            ORDER BY id ASC
+            """,
+            (session_id, user_id),
+        ).fetchall()
+
+        history = [
+            {
+                "id": f"db-{r['id']}",
+                "role": r["role"],
+                "content": r["content"],
+                "agent": r["agent"],
+                "sources": json.loads(r["sources_json"]) if r["sources_json"] else [],
+                "isDenied": bool(r["is_denied"]),
+            }
+            for r in rows
+        ]
+        return {"session_id": session_id, "history": history}
+    finally:
+        conn.close()
+
+
+@app.delete("/api/history/{session_id}")
+async def clear_chat_history(session_id: str, user_id: str = Query(...)):
+    conn = get_gateway_db()
+    try:
+        conn.execute(
+            "DELETE FROM chat_messages WHERE session_id = ? AND user_id = ?",
+            (session_id, user_id),
+        )
+        conn.commit()
+        return {"status": "deleted", "session_id": session_id}
+    finally:
+        conn.close()
 
 
 @app.get("/api/qr/{machine_id}")
