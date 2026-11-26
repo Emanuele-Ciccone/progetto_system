@@ -15,6 +15,7 @@ import {
   Send,
   ShieldAlert,
   Sparkles,
+  Trash2,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -304,6 +305,30 @@ function MachineWorkspace({ user, onLogout }: { user: AuthUser; onLogout: () => 
   const handleJumpToPage = (page: number) => {
     setPdfPage(page);
     setMobileTab('pdf');
+  };
+
+  const handleClearChat = async () => {
+    if (!activeMachine || isSending) return;
+    try {
+      await fetch(
+        `${GATEWAY_URL}/api/history/${encodeURIComponent(sessionId)}?user_id=${encodeURIComponent(
+          user.user_id
+        )}`,
+        { method: 'DELETE' }
+      );
+    } catch {
+      // Anche se il gateway non risponde, puliamo comunque la UI
+    }
+    setMessages([
+      {
+        id: `welcome-${activeMachine.machineId}-${Date.now()}`,
+        role: 'assistant',
+        content: `Connesso a ${activeMachine.machineId} (S/N ${activeMachine.serialNumber} · ${
+          activeMachine.modelCode || activeMachine.modelId
+        }) come ${user.first_name} ${user.last_name} [${user.visibility}].`,
+        agent: 'documentation',
+      },
+    ]);
   };
 
   const handleSend = async (customPrompt?: string) => {
@@ -649,6 +674,15 @@ function MachineWorkspace({ user, onLogout }: { user: AuthUser; onLogout: () => 
               className="text-xs px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 border border-slate-700 whitespace-nowrap cursor-pointer"
             >
               📦 Preventivi (Commercial)
+            </button>
+            <button
+              onClick={handleClearChat}
+              disabled={isSending}
+              className="ml-auto inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full bg-slate-800 hover:bg-red-950/60 text-slate-300 hover:text-red-200 border border-slate-700 whitespace-nowrap transition cursor-pointer shrink-0"
+              title="Svuota la cronologia della sessione"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Nuova chat</span>
             </button>
           </div>
 

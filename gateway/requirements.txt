@@ -1,10 +1,13 @@
 agent-detector==2.0.0
+aiosqlite==0.22.1
 annotated-doc==0.0.5
 annotated-types==0.8.0
 anyio==4.16.0
+bcrypt==5.0.0
 certifi==2026.10.23
 charset-normalizer==3.5.2
 click==8.5.1
+databases==0.9.0
 detect-installer==0.2.1
 dnspython==2.9.2
 email-validator==2.3.0
@@ -32,6 +35,7 @@ opentelemetry-exporter-otlp-proto-http==1.45.2
 opentelemetry-proto==1.45.2
 opentelemetry-sdk==1.45.2
 opentelemetry-semantic-conventions==0.66b2
+passlib==1.9.5
 pillow==13.0.0
 protobuf==7.36.2
 pydantic==2.14.3
@@ -49,6 +53,7 @@ rich-toolkit==0.20.6
 rignore==0.8.1
 sentry-sdk==2.74.0
 shellingham==1.5.4
+SQLAlchemy==2.1.9
 starlette==1.10.0
 truststore==0.10.5
 typer==0.28.0
