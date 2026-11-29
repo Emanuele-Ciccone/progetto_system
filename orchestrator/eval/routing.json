@@ -1,0 +1,35 @@
+[
+  {"q": "What does alarm AL062 mean?", "domains": ["documentation"]},
+  {"q": "Cosa significa l'allarme AL017_LOW_AIR_PRESSURE e cosa consiglia il manuale?", "domains": ["documentation"]},
+  {"q": "How often must the machine be lubricated?", "domains": ["documentation"]},
+  {"q": "Which safety procedures must I follow before maintenance?", "domains": ["documentation"]},
+  {"q": "Come si cambia il formato del tappo?", "domains": ["documentation"]},
+  {"q": "What air pressure does the machine need?", "domains": ["documentation"]},
+  {"q": "The cap is not screwed on completely, what can I do?", "domains": ["documentation"]},
+  {"q": "How do I clean the capping heads?", "domains": ["documentation"]},
+
+  {"q": "Is the machine running right now?", "domains": ["telemetry"]},
+  {"q": "Quanto ha prodotto la macchina nell'ultimo mese rispetto al nominale?", "domains": ["telemetry"]},
+  {"q": "Which alarms are still open?", "domains": ["telemetry"]},
+  {"q": "What maintenance activities were recently performed on this machine?", "domains": ["telemetry"]},
+  {"q": "La temperatura della testa è normale?", "domains": ["telemetry"]},
+  {"q": "How many critical alarms did we have this month?", "domains": ["telemetry"]},
+  {"q": "Are there open maintenance tickets?", "domains": ["telemetry"]},
+  {"q": "How much energy did the machine use?", "domains": ["telemetry"]},
+
+  {"q": "What was the latest quotation revision and how did it change?", "domains": ["commercial"]},
+  {"q": "Quando arriva il nostro ordine in corso?", "domains": ["commercial"]},
+  {"q": "Why was the overhaul quote never ordered?", "domains": ["commercial"]},
+  {"q": "How much did the last service order cost?", "domains": ["commercial"]},
+  {"q": "Which quotes are still waiting for our decision?", "domains": ["commercial"]},
+  {"q": "Qual è lo sconto dell'ultima revisione del preventivo?", "domains": ["commercial"]},
+  {"q": "When was the machine delivered and how much did it cost?", "domains": ["commercial"]},
+
+  {"q": "Why is this machine generating repeated alarms?", "domains": ["telemetry", "documentation"]},
+  {"q": "What periodic maintenance is due for this machine, and when?", "domains": ["telemetry", "documentation"]},
+  {"q": "L'allarme AL019 è ancora aperto? E come si risolve?", "domains": ["telemetry", "documentation"]},
+  {"q": "How can I order spare parts for this machine?", "domains": ["documentation", "commercial"]},
+  {"q": "The head is overheating: is there already a quote for the overhaul?", "domains": ["telemetry", "commercial"]},
+  {"q": "Is the service we ordered related to the alarms of the last weeks?", "domains": ["telemetry", "commercial"]},
+  {"q": "La macchina si ferma spesso: cosa dice il manuale e cosa risulta dai dati?", "domains": ["telemetry", "documentation"]}
+]
