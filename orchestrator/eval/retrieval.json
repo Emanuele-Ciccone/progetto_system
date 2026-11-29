@@ -1,0 +1,29 @@
+[
+  {"serial": "17478", "q": "How often must the machine be lubricated?", "pages": [228, 229]},
+  {"serial": "17478", "q": "Ogni quanto va lubrificata la macchina?", "pages": [228, 229]},
+  {"serial": "17478", "q": "How do I set the interval of the automatic grease cartridge?", "pages": [231]},
+  {"serial": "17478", "q": "What room temperature and humidity can the machine work in?", "pages": [39]},
+  {"serial": "17478", "q": "A che temperatura e umidità può lavorare la macchina?", "pages": [39]},
+  {"serial": "17478", "q": "How do I make the machine safe before working on it?", "pages": [49]},
+  {"serial": "17478", "q": "Come metto in sicurezza la macchina prima di un intervento di manutenzione?", "pages": [49]},
+  {"serial": "17478", "q": "After switching off, for how long can the inverters still give an electric shock?", "pages": [49]},
+  {"serial": "17478", "q": "The machine does not start, what should I check?", "pages": [256]},
+  {"serial": "17478", "q": "The cap is not screwed on completely, what can I do?", "pages": [259]},
+  {"serial": "17478", "q": "What kind of compressed air does the machine need?", "pages": [67]},
+
+  {"serial": "15610", "q": "How many bottles per hour can this machine cap?", "pages": [21]},
+  {"serial": "15610", "q": "What air pressure does the machine need?", "pages": [21]},
+  {"serial": "15610", "q": "How often should I clean the capping heads on the outside if we run 3 shifts?", "pages": [53]},
+  {"serial": "15610", "q": "Every how many hours do the central bearings need grease?", "pages": [134]},
+  {"serial": "15610", "q": "Bottles break while they are being capped, why?", "pages": [151]},
+  {"serial": "15610", "q": "What should I check before starting production?", "pages": [47]},
+
+  {"serial": "A4344", "q": "What do I do if the machine will stay unused for a few weeks?", "pages": [47]},
+  {"serial": "A4344", "q": "Cosa devo fare se la macchina resta ferma per qualche settimana?", "pages": [47]},
+  {"serial": "A4344", "q": "How often must the cap sorter be cleaned?", "pages": [50]},
+
+  {"serial": "17203", "q": "How much does the machine weigh and how much electrical power does it use?", "pages": [18]},
+
+  {"serial": "A2064", "q": "What is the supply voltage of the machine?", "pages": [10]},
+  {"serial": "A2064", "q": "How do I change the oil of the variable speed drive?", "pages": [63]}
+]

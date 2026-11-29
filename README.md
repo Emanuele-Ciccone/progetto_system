@@ -43,14 +43,15 @@ Work in progress: being migrated from synthetic data to the AROL dataset.
 
 Requirements: uv (https://docs.astral.sh/uv/), Ollama with the models:
 
-    ollama pull qwen3.5:9b
-    ollama pull nomic-embed-text
+    ollama pull gemma4:12b
+    ollama pull qwen3-embedding:0.6b
 
 Then:
 
     cd orchestrator
     cp .env.example .env
     uv sync
+    uv run --env-file .env python -m app.ingest    # once: index the PDF manuals (a few minutes)
     uv run --env-file .env fastapi dev --port 8001
 
 Tests:

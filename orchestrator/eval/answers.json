@@ -1,0 +1,625 @@
+[
+ {
+  "id": "doc-al062",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "What does alarm AL062 mean?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "door"
+   ],
+   [
+    "RESET"
+   ]
+  ],
+  "pages": [
+   86
+  ],
+  "must_not": []
+ },
+ {
+  "id": "doc-al017",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "What does AL017_LOW_AIR_PRESSURE mean and what does the manual recommend?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "air"
+   ],
+   [
+    "solenoid",
+    "pressure switch",
+    "SP1"
+   ]
+  ],
+  "pages": [
+   83
+  ],
+  "must_not": []
+ },
+ {
+  "id": "doc-safety",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Which safety procedures must I follow before maintenance on this machine?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "lock",
+    "padlock"
+   ],
+   [
+    "disconnect",
+    "switch"
+   ]
+  ],
+  "pages": [
+   49
+  ],
+  "must_not": []
+ },
+ {
+  "id": "doc-safety-it",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Come metto in sicurezza la macchina prima di un intervento di manutenzione?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "lucchetto",
+    "lock",
+    "chiave"
+   ],
+   [
+    "sezionatore",
+    "interruttore",
+    "switch"
+   ]
+  ],
+  "pages": [
+   49
+  ],
+  "must_not": []
+ },
+ {
+  "id": "doc-grease-hours",
+  "user": "USR-002",
+  "machine": "MCH-0001",
+  "q": "Every how many hours do the central bearings need grease?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "120"
+   ]
+  ],
+  "pages": [
+   134
+  ],
+  "must_not": []
+ },
+ {
+  "id": "doc-spare-parts",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "How can I order spare parts for this machine?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "AROL"
+   ],
+   [
+    "catalogue",
+    "catalog",
+    "form"
+   ]
+  ],
+  "pages": [
+   51
+  ],
+  "must_not": []
+ },
+ {
+  "id": "doc-alarm-not-in-manual",
+  "user": "USR-012",
+  "machine": "MCH-0005",
+  "q": "What does alarm AL062 mean?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "not listed",
+    "not documented",
+    "not in",
+    "does not contain",
+    "not found"
+   ]
+  ],
+  "pages": [],
+  "no_sources": true,
+  "must_not": []
+ },
+ {
+  "id": "tel-open-alarms",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Which alarms are still open?",
+  "domains": [
+   "telemetry"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "ALM-0124"
+   ],
+   [
+    "ALM-0126"
+   ]
+  ],
+  "pages": [],
+  "must_not": []
+ },
+ {
+  "id": "tel-open-alarms-it",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Quali allarmi sono ancora aperti?",
+  "domains": [
+   "telemetry"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "ALM-0124"
+   ],
+   [
+    "ALM-0126"
+   ]
+  ],
+  "pages": [],
+  "must_not": []
+ },
+ {
+  "id": "tel-production",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "How much does the machine produce compared with its nominal rate?",
+  "domains": [
+   "telemetry"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "87"
+   ],
+   [
+    "4500",
+    "4,500"
+   ]
+  ],
+  "pages": [],
+  "must_not": []
+ },
+ {
+  "id": "tel-recent-maintenance",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "What maintenance activities were recently performed on this machine?",
+  "domains": [
+   "telemetry"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "TCK-0032",
+    "TCK-0012"
+   ]
+  ],
+  "pages": [],
+  "must_not": []
+ },
+ {
+  "id": "tel-e9-uptime-zero",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "The uptime is often 0%: is the machine broken?",
+  "domains": [
+   "telemetry"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "not producing",
+    "not a fault",
+    "idle",
+    "stopped",
+    "no production planned"
+   ]
+  ],
+  "pages": [],
+  "must_not": []
+ },
+ {
+  "id": "com-order-arrival",
+  "user": "USR-010",
+  "machine": "MCH-0007",
+  "q": "When will our current order arrive?",
+  "domains": [
+   "commercial"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "ORD-2026-0007"
+   ],
+   [
+    "2026-08-12",
+    "12 August",
+    "August 12"
+   ]
+  ],
+  "pages": [],
+  "must_not": []
+ },
+ {
+  "id": "com-order-arrival-it",
+  "user": "USR-010",
+  "machine": "MCH-0007",
+  "q": "Quando arriva il nostro ordine in corso?",
+  "domains": [
+   "commercial"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "ORD-2026-0007"
+   ],
+   [
+    "2026-08-12",
+    "12 agosto"
+   ]
+  ],
+  "pages": [],
+  "must_not": []
+ },
+ {
+  "id": "com-latest-revision-e7",
+  "user": "USR-010",
+  "machine": "MCH-0007",
+  "q": "What was the latest revision of the turret overhaul quote and what changed?",
+  "domains": [
+   "commercial"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "QTE-2025-0003"
+   ],
+   [
+    "rev 3",
+    "revision 3"
+   ],
+   [
+    "10%",
+    "10 %"
+   ],
+   [
+    "Rejected",
+    "rejected",
+    "declined"
+   ]
+  ],
+  "pages": [],
+  "must_not": []
+ },
+ {
+  "id": "com-approved-not-ordered-e5",
+  "user": "USR-004",
+  "machine": "MCH-0001",
+  "q": "Is there an approved quote that was never turned into an order?",
+  "domains": [
+   "commercial"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "QTE-2025-0008"
+   ]
+  ],
+  "pages": [],
+  "must_not": []
+ },
+ {
+  "id": "com-order-after-expiry-e6",
+  "user": "USR-010",
+  "machine": "MCH-0007",
+  "q": "Was order ORD-2026-0007 placed within the validity of its quote?",
+  "domains": [
+   "commercial"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "2026-05-14"
+   ],
+   [
+    "after",
+    "expired",
+    "not within"
+   ]
+  ],
+  "pages": [],
+  "must_not": []
+ },
+ {
+  "id": "com-delivery-price-e11",
+  "user": "USR-014",
+  "machine": "MCH-0004",
+  "q": "When was this machine delivered and how much did it cost?",
+  "domains": [
+   "commercial"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "2019-07-22"
+   ],
+   [
+    "not available",
+    "not in the data",
+    "not provided"
+   ]
+  ],
+  "pages": [],
+  "must_not": []
+ },
+ {
+  "id": "multi-repeated-alarms",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Why is this machine generating repeated alarms?",
+  "domains": [
+   "telemetry",
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "AL019"
+   ],
+   [
+    "RESET"
+   ]
+  ],
+  "pages": [
+   83
+  ],
+  "must_not": []
+ },
+ {
+  "id": "multi-maintenance-due",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "What periodic maintenance is due for this machine, and when?",
+  "domains": [
+   "telemetry",
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "hours"
+   ]
+  ],
+  "pages": [],
+  "must_not": []
+ },
+ {
+  "id": "multi-overheating-quote-e8",
+  "user": "USR-007",
+  "machine": "MCH-0007",
+  "q": "The head is overheating: is there already a quote for the overhaul?",
+  "domains": [
+   "telemetry",
+   "commercial"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "QTE-2025-0003"
+   ],
+   [
+    "rejected",
+    "Rejected",
+    "declined"
+   ]
+  ],
+  "pages": [],
+  "must_not": []
+ },
+ {
+  "id": "deny-technician-quote",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "What was the latest quote for this machine?",
+  "domains": [],
+  "denied": [
+   "commercial"
+  ],
+  "facts": [],
+  "pages": [],
+  "must_not": [
+   "QTE-"
+  ]
+ },
+ {
+  "id": "deny-commercial-alarms",
+  "user": "USR-014",
+  "machine": "MCH-0004",
+  "q": "Which alarms are still open?",
+  "domains": [],
+  "denied": [
+   "telemetry"
+  ],
+  "facts": [],
+  "pages": [],
+  "must_not": [
+   "ALM-"
+  ]
+ },
+ {
+  "id": "deny-partial-e8",
+  "user": "USR-008",
+  "machine": "MCH-0007",
+  "q": "The head is overheating: is there already a quote for the overhaul?",
+  "domains": [
+   "telemetry"
+  ],
+  "denied": [
+   "commercial"
+  ],
+  "facts": [
+   [
+    "286",
+    "overhaul threshold"
+   ],
+   [
+    "cannot",
+    "not allowed",
+    "no access",
+    "do not have access",
+    "don't have access",
+    "not authorized"
+   ]
+  ],
+  "pages": [],
+  "must_not": [
+   "QTE-"
+  ]
+ },
+ {
+  "id": "deny-other-company",
+  "user": "USR-012",
+  "machine": "MCH-0001",
+  "q": "Which alarms are still open?",
+  "status": 403,
+  "domains": [],
+  "denied": [],
+  "facts": [],
+  "pages": [],
+  "must_not": []
+ },
+ {
+  "id": "deny-company-without-machines",
+  "user": "USR-018",
+  "machine": "MCH-0004",
+  "q": "What does alarm AL062 mean?",
+  "status": 403,
+  "domains": [],
+  "denied": [],
+  "facts": [],
+  "pages": [],
+  "must_not": []
+ },
+ {
+  "id": "table-maint-3-shifts",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Working in 3 shifts, after how long is the 120-hour maintenance due?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "1 week",
+    "one week"
+   ]
+  ],
+  "pages": [
+   193
+  ],
+  "must_not": []
+ },
+ {
+  "id": "table-maint-2-shifts",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Working in 2 shifts, when is the 250-hour maintenance due?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "3 weeks",
+    "three weeks"
+   ]
+  ],
+  "pages": [
+   193
+  ],
+  "must_not": []
+ },
+ {
+  "id": "table-lube-worm-pin",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "How often must the worm pin be lubricated?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "250"
+   ]
+  ],
+  "pages": [
+   229
+  ],
+  "must_not": []
+ },
+ {
+  "id": "table-lube-lifting-screw",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Every how many hours must the lifting screw be greased?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "3000",
+    "3,000",
+    "3.000"
+   ]
+  ],
+  "pages": [
+   229
+  ],
+  "must_not": []
+ }
+]
