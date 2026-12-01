@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { QrScannerModal } from './QrScannerModal';
 import {
   Activity,
   AlertTriangle,
@@ -7,7 +8,10 @@ import {
   Bot,
   Briefcase,
   Building2,
+  Camera,
   Cpu,
+  Download,
+  ExternalLink,
   FileText,
   LogOut,
   MessageSquare,
@@ -91,7 +95,15 @@ const QUICK_TEST_ACCOUNTS = [
 ];
 
 // --- SCHERMATA DI LOGIN ---
-function LoginScreen({ onLoginSuccess }: { onLoginSuccess: (user: AuthUser) => void }) {
+function LoginScreen({
+  onLoginSuccess,
+  onOpenScanner,
+  pendingMachineId,
+}: {
+  onLoginSuccess: (user: AuthUser) => void;
+  onOpenScanner: () => void;
+  pendingMachineId: string | null;
+}) {
   const [email, setEmail] = useState('nuria.castellon@ebro.example');
   const [password, setPassword] = useState('arol2026');
   const [error, setError] = useState('');
@@ -132,9 +144,17 @@ function LoginScreen({ onLoginSuccess }: { onLoginSuccess: (user: AuthUser) => v
           </div>
           <h2 className="text-2xl font-bold text-white">AROL Fleet Assistant</h2>
           <p className="text-xs text-slate-400">
-            Accedi con la tua email aziendale (password di test: <code className="text-blue-300">arol2026</code>)
+            Accedi con la tua email aziendale (password di test:{' '}
+            <code className="text-blue-300">arol2026</code>)
           </p>
         </div>
+
+        {pendingMachineId && (
+          <div className="p-3 bg-blue-950/60 border border-blue-700/60 text-blue-200 text-xs rounded-xl text-center">
+            Macchina rilevata: <strong className="font-mono">{pendingMachineId}</strong>. Effettua il
+            login per aprirla.
+          </div>
+        )}
 
         {error && (
           <div className="p-3 bg-red-900/40 border border-red-800 text-red-200 text-sm rounded-xl text-center">
@@ -144,7 +164,9 @@ function LoginScreen({ onLoginSuccess }: { onLoginSuccess: (user: AuthUser) => v
 
         <form onSubmit={handleLogin} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">Email aziendale</label>
+            <label className="block text-xs font-medium text-slate-400 mb-1.5">
+              Email aziendale
+            </label>
             <input
               type="email"
               placeholder="es. joaquin.peralta@ebro.example"
@@ -176,6 +198,15 @@ function LoginScreen({ onLoginSuccess }: { onLoginSuccess: (user: AuthUser) => v
           </button>
         </form>
 
+        <button
+          type="button"
+          onClick={onOpenScanner}
+          className="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-sm font-semibold flex items-center justify-center gap-2 transition cursor-pointer"
+        >
+          <Camera className="w-4 h-4 text-blue-400" />
+          <span>Scansiona QR Macchina</span>
+        </button>
+
         {/* Selezione rapida account per test */}
         <div className="pt-4 border-t border-slate-800 space-y-2">
           <p className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">
@@ -204,7 +235,20 @@ function LoginScreen({ onLoginSuccess }: { onLoginSuccess: (user: AuthUser) => v
 }
 
 // --- WORKSPACE PRINCIPALE ---
-function MachineWorkspace({ user, onLogout }: { user: AuthUser; onLogout: () => void }) {
+function MachineWorkspace({
+  user,
+  onLogout,
+  setShowScanner,
+  installPrompt,
+  onInstallPwa,
+}: {
+  user: AuthUser;
+  onLogout: () => void;
+  showScanner: boolean;
+  setShowScanner: React.Dispatch<React.SetStateAction<boolean>>;
+  installPrompt: any;
+  onInstallPwa: () => void;
+}) {
   const { id } = useParams<{ id?: string }>();
   const navigate = useNavigate();
 
@@ -257,10 +301,10 @@ function MachineWorkspace({ user, onLogout }: { user: AuthUser; onLogout: () => 
   }, [user.user_id, id, navigate]);
 
   const activeMachine = machines.find((m) => m.machineId === id) || null;
-  const isUnauthorizedMachine = !loadingMachines && Boolean(id) && machines.length > 0 && !activeMachine;
+  const isUnauthorizedMachine =
+    !loadingMachines && Boolean(id) && machines.length > 0 && !activeMachine;
 
-  // Resetta sessione e messaggio di benvenuto quando cambia macchina
-// Carica sessione e cronologia persistente quando cambia macchina
+  // Carica sessione e cronologia persistente quando cambia macchina
   useEffect(() => {
     if (!activeMachine) return;
     let active = true;
@@ -274,7 +318,9 @@ function MachineWorkspace({ user, onLogout }: { user: AuthUser; onLogout: () => 
     const welcomeMsg: ChatMessage = {
       id: `welcome-${activeMachine.machineId}`,
       role: 'assistant',
-      content: `Connesso a ${activeMachine.machineId} (S/N ${activeMachine.serialNumber} · ${activeMachine.modelCode || activeMachine.modelId}) come ${user.first_name} ${user.last_name} [${user.visibility}].`,
+      content: `Connesso a ${activeMachine.machineId} (S/N ${activeMachine.serialNumber} · ${
+        activeMachine.modelCode || activeMachine.modelId
+      }) come ${user.first_name} ${user.last_name} [${user.visibility}].`,
       agent: 'documentation',
     };
 
@@ -476,6 +522,26 @@ function MachineWorkspace({ user, onLogout }: { user: AuthUser; onLogout: () => 
               <QrCode className="w-4 h-4 text-blue-400" />
               <span className="hidden sm:inline">QR Macchina</span>
             </button>
+
+            <button
+              onClick={() => setShowScanner(true)}
+              className="hidden lg:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition cursor-pointer"
+              title="Scansiona il QR code di una macchina"
+            >
+              <Camera className="w-4 h-4" />
+              <span>Scansiona QR</span>
+            </button>
+
+            {installPrompt && (
+              <button
+                onClick={onInstallPwa}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition cursor-pointer"
+                title="Installa AROL Mobile sulla schermata Home"
+              >
+                <Download className="w-4 h-4" />
+                <span className="hidden sm:inline">Installa App</span>
+              </button>
+            )}
           </>
         )}
 
@@ -531,7 +597,8 @@ function MachineWorkspace({ user, onLogout }: { user: AuthUser; onLogout: () => 
             </div>
             <h2 className="text-xl font-bold">Nessuna macchina installata</h2>
             <p className="text-sm text-slate-400 leading-relaxed">
-              L&apos;azienda <strong className="text-slate-200">{user.company_name}</strong> ({user.company_id}) non ha ancora macchine registrate nel parco installato.
+              L&apos;azienda <strong className="text-slate-200">{user.company_name}</strong> (
+              {user.company_id}) non ha ancora macchine registrate nel parco installato.
             </p>
             <p className="text-xs text-slate-500">
               Utente: {user.first_name} {user.last_name} ({user.job_title})
@@ -580,34 +647,8 @@ function MachineWorkspace({ user, onLogout }: { user: AuthUser; onLogout: () => 
   )}/manual?user_id=${encodeURIComponent(user.user_id)}#page=${pdfPage}`;
 
   return (
-    <div className="flex flex-col h-screen bg-slate-950 text-slate-100 font-sans">
+    <div className="flex flex-col h-dvh bg-slate-950 text-slate-100 font-sans pb-14 lg:pb-0">
       {headerBar}
-
-      {/* TAB BAR MOBILE */}
-      <div className="grid grid-cols-2 lg:hidden bg-slate-900 border-b border-slate-800 shrink-0">
-        <button
-          onClick={() => setMobileTab('chat')}
-          className={`flex items-center justify-center gap-2 py-3 text-sm font-semibold border-b-2 transition ${
-            mobileTab === 'chat'
-              ? 'border-blue-500 text-blue-400 bg-slate-800/50'
-              : 'border-transparent text-slate-400'
-          }`}
-        >
-          <MessageSquare className="w-4 h-4" />
-          Assistente AI
-        </button>
-        <button
-          onClick={() => setMobileTab('pdf')}
-          className={`flex items-center justify-center gap-2 py-3 text-sm font-semibold border-b-2 transition ${
-            mobileTab === 'pdf'
-              ? 'border-blue-500 text-blue-400 bg-slate-800/50'
-              : 'border-transparent text-slate-400'
-          }`}
-        >
-          <FileText className="w-4 h-4" />
-          Manuale (Pag. {pdfPage})
-        </button>
-      </div>
 
       {/* CONTENUTO PRINCIPALE */}
       <main className="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
@@ -617,7 +658,7 @@ function MachineWorkspace({ user, onLogout }: { user: AuthUser; onLogout: () => 
             mobileTab === 'pdf' ? 'flex' : 'hidden lg:flex'
           }`}
         >
-          <div className="flex items-center justify-between px-4 py-2.5 bg-slate-900 border-b border-slate-800 text-xs text-slate-300">
+          <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-slate-900 border-b border-slate-800 text-xs text-slate-300">
             <div className="flex items-center gap-2 truncate">
               <FileText className="w-4 h-4 text-blue-400 shrink-0" />
               <span className="truncate">
@@ -625,22 +666,34 @@ function MachineWorkspace({ user, onLogout }: { user: AuthUser; onLogout: () => 
                 <span className="text-slate-400">· {activeMachine.plantLocation}</span>
               </span>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <span className="px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 font-mono">
                 Pag. {pdfPage}
               </span>
               <button
                 onClick={() => setPdfPage((p) => Math.max(1, p - 1))}
                 className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 cursor-pointer"
+                aria-label="Pagina precedente"
               >
                 -
               </button>
               <button
                 onClick={() => setPdfPage((p) => p + 1)}
                 className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 cursor-pointer"
+                aria-label="Pagina successiva"
               >
                 +
               </button>
+              <a
+                href={pdfUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-blue-300 font-medium border border-slate-700"
+                title="Apri manuale PDF a schermo intero"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Apri PDF</span>
+              </a>
             </div>
           </div>
 
@@ -777,7 +830,36 @@ function MachineWorkspace({ user, onLogout }: { user: AuthUser; onLogout: () => 
         </section>
       </main>
 
-      {/* MODALE QR CODE */}
+      {/* BOTTOM NAVIGATION MOBILE-FIRST (< lg) */}
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-slate-900/95 backdrop-blur border-t border-slate-800 grid grid-cols-3 h-14">
+        <button
+          onClick={() => setMobileTab('chat')}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer ${
+            mobileTab === 'chat' ? 'text-blue-400' : 'text-slate-400'
+          }`}
+        >
+          <MessageSquare className="w-5 h-5" />
+          <span>Assistente</span>
+        </button>
+        <button
+          onClick={() => setMobileTab('pdf')}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer ${
+            mobileTab === 'pdf' ? 'text-blue-400' : 'text-slate-400'
+          }`}
+        >
+          <FileText className="w-5 h-5" />
+          <span>Manuale (p.{pdfPage})</span>
+        </button>
+        <button
+          onClick={() => setShowScanner(true)}
+          className="flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-emerald-400 cursor-pointer"
+        >
+          <Camera className="w-5 h-5" />
+          <span>Scansiona QR</span>
+        </button>
+      </nav>
+
+      {/* MODALE QR CODE MACCHINA */}
       {showQrModal && (
         <div
           className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
@@ -815,6 +897,94 @@ function MachineWorkspace({ user, onLogout }: { user: AuthUser; onLogout: () => 
   );
 }
 
+// --- ROUTER WRAPPER CON SCANNER QR GLOBALE ---
+function AppRoutes({
+  currentUser,
+  onLoginSuccess,
+  onLogout,
+  installPrompt,
+  onInstallPwa,
+}: {
+  currentUser: AuthUser | null;
+  onLoginSuccess: (user: AuthUser) => void;
+  onLogout: () => void;
+  installPrompt: any;
+  onInstallPwa: () => void;
+}) {
+  const navigate = useNavigate();
+  const [showScanner, setShowScanner] = useState(false);
+  const [pendingMachineId, setPendingMachineId] = useState<string | null>(null);
+
+  const handleQrScanned = (scannedId: string) => {
+    setShowScanner(false);
+    if (currentUser) {
+      navigate(`/machines/${scannedId}`);
+    } else {
+      setPendingMachineId(scannedId);
+    }
+  };
+
+  const handleLoginAndRedirect = (user: AuthUser) => {
+    onLoginSuccess(user);
+    if (pendingMachineId) {
+      const target = pendingMachineId;
+      setPendingMachineId(null);
+      navigate(`/machines/${target}`);
+    }
+  };
+
+  return (
+    <>
+      {!currentUser ? (
+        <LoginScreen
+          onLoginSuccess={handleLoginAndRedirect}
+          onOpenScanner={() => setShowScanner(true)}
+          pendingMachineId={pendingMachineId}
+        />
+      ) : (
+        <Routes>
+          <Route
+            path="/machines/:id"
+            element={
+              <MachineWorkspace
+                user={currentUser}
+                onLogout={onLogout}
+                showScanner={showScanner}
+                setShowScanner={setShowScanner}
+                installPrompt={installPrompt}
+                onInstallPwa={onInstallPwa}
+              />
+            }
+          />
+          <Route
+            path="/machines"
+            element={
+              <MachineWorkspace
+                user={currentUser}
+                onLogout={onLogout}
+                showScanner={showScanner}
+                setShowScanner={setShowScanner}
+                installPrompt={installPrompt}
+                onInstallPwa={onInstallPwa}
+              />
+            }
+          />
+          <Route path="*" element={<Navigate to="/machines" replace />} />
+        </Routes>
+      )}
+
+      {showScanner && (
+        <QrScannerModal
+          onScanMachineId={handleQrScanned}
+          onClose={() => setShowScanner(false)}
+        />
+      )}
+
+      
+    </>
+  );
+}
+
 // --- APP PRINCIPALE ---
 export default function App() {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(() => {
@@ -828,6 +998,24 @@ export default function App() {
     }
   });
 
+  const [installPrompt, setInstallPrompt] = useState<any>(null);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
+
+  const handleInstallPwa = async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    await installPrompt.userChoice;
+    setInstallPrompt(null);
+  };
+
   const handleLoginSuccess = (user: AuthUser) => {
     localStorage.setItem('arol_auth_user', JSON.stringify(user));
     setCurrentUser(user);
@@ -840,21 +1028,13 @@ export default function App() {
 
   return (
     <BrowserRouter>
-      {!currentUser ? (
-        <LoginScreen onLoginSuccess={handleLoginSuccess} />
-      ) : (
-        <Routes>
-          <Route
-            path="/machines/:id"
-            element={<MachineWorkspace user={currentUser} onLogout={handleLogout} />}
-          />
-          <Route
-            path="/machines"
-            element={<MachineWorkspace user={currentUser} onLogout={handleLogout} />}
-          />
-          <Route path="*" element={<Navigate to="/machines" replace />} />
-        </Routes>
-      )}
+      <AppRoutes
+        currentUser={currentUser}
+        onLoginSuccess={handleLoginSuccess}
+        onLogout={handleLogout}
+        installPrompt={installPrompt}
+        onInstallPwa={handleInstallPwa}
+      />
     </BrowserRouter>
   );
 }
