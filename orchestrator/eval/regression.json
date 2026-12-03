@@ -1,0 +1,806 @@
+[
+ {
+  "id": "moving-en",
+  "user": "USR-002",
+  "machine": "MCH-0001",
+  "q": "Is it ok to grease the components while they turn?",
+  "starts": [
+   "no"
+  ]
+ },
+ {
+  "id": "water-head",
+  "user": "USR-003",
+  "machine": "MCH-0001",
+  "q": "Can I use water to clean the worn parts of the head?",
+  "starts": [
+   "no"
+  ]
+ },
+ {
+  "id": "no-guards",
+  "user": "USR-003",
+  "machine": "MCH-0001",
+  "q": "Posso usare la macchina senza i ripari fissi?",
+  "starts": [
+   "no"
+  ]
+ },
+ {
+  "id": "neutral-yes",
+  "user": "USR-003",
+  "machine": "MCH-0001",
+  "q": "Posso usare un detergente neutro?",
+  "starts": [
+   "sì",
+   "si,",
+   "yes"
+  ]
+ },
+ {
+  "id": "bottles",
+  "user": "USR-002",
+  "machine": "MCH-0001",
+  "q": "Bottles break while they are being capped, why?",
+  "facts": [
+   [
+    "too low"
+   ]
+  ],
+  "pages": [
+   151
+  ]
+ },
+ {
+  "id": "bottles-it",
+  "user": "USR-002",
+  "machine": "MCH-0001",
+  "q": "Le bottiglie si rompono durante la tappatura, cosa devo controllare?",
+  "pages": [
+   151
+  ]
+ },
+ {
+  "id": "caps-sorter",
+  "user": "USR-003",
+  "machine": "MCH-0001",
+  "q": "Cosa faccio se i tappi non scendono dal selezionatore?",
+  "facts": [
+   [
+    "intasat",
+    "ostru"
+   ],
+   [
+    "pressione"
+   ]
+  ],
+  "pages": [
+   152
+  ]
+ },
+ {
+  "id": "kit3000",
+  "user": "USR-002",
+  "machine": "MCH-0001",
+  "q": "Which spare parts are in the 3000 hour kit of the closure head?",
+  "facts": [
+   [
+    "Compensating spring"
+   ],
+   [
+    "O-ring"
+   ]
+  ],
+  "must_not": [
+   "Magnetic rings",
+   "Bush for dowel"
+  ]
+ },
+ {
+  "id": "kit6000",
+  "user": "USR-003",
+  "machine": "MCH-0001",
+  "q": "Quali ricambi sono nel kit delle 6000 ore della testa?",
+  "facts": [
+   [
+    "Magnetic rings",
+    "anelli magnetici"
+   ]
+  ],
+  "must_not": [
+   "Compensating"
+  ]
+ },
+ {
+  "id": "fault-badly",
+  "user": "USR-003",
+  "machine": "MCH-0001",
+  "q": "The cap screws badly on the bottle, why?",
+  "facts": [
+   [
+    "fragment"
+   ],
+   [
+    "seal ring"
+   ],
+   [
+    "guides"
+   ]
+  ]
+ },
+ {
+  "id": "al086",
+  "user": "USR-001",
+  "machine": "MCH-0001",
+  "q": "AL086: what does it mean, is one still open, and is there a ticket for it?",
+  "facts": [
+   [
+    "2 unresolved",
+    "1 acknowledged",
+    "2 alarms"
+   ],
+   [
+    "TCK-0053"
+   ]
+  ],
+  "must_not": [
+   "3 unresolved"
+  ]
+ },
+ {
+  "id": "al024",
+  "user": "USR-001",
+  "machine": "MCH-0001",
+  "q": "How many AL024 alarms are still unresolved?",
+  "facts": [
+   [
+    "1 unresolved",
+    "is 1"
+   ],
+   [
+    "ALM-0041"
+   ]
+  ],
+  "must_not": [
+   "ALM-0024",
+   "2 unresolved"
+  ]
+ },
+ {
+  "id": "critical3",
+  "user": "USR-003",
+  "machine": "MCH-0001",
+  "q": "Quali allarmi critici non sono ancora risolti?",
+  "facts": [
+   [
+    "ALM-0024"
+   ],
+   [
+    "ALM-0041"
+   ],
+   [
+    "ALM-0043"
+   ]
+  ]
+ },
+ {
+  "id": "tickets-type",
+  "user": "USR-001",
+  "machine": "MCH-0001",
+  "q": "Di quante ore è stata la manutenzione e quali ticket programmati ci sono?",
+  "facts": [
+   [
+    "12 ore"
+   ],
+   [
+    "TCK-0014"
+   ],
+   [
+    "TCK-0039"
+   ]
+  ],
+  "must_not": [
+   "TCK-0053"
+  ]
+ },
+ {
+  "id": "who-live",
+  "user": "USR-003",
+  "machine": "MCH-0001",
+  "q": "Chi deve autorizzare i lavori sull'impianto sotto tensione?",
+  "facts": [
+   [
+    "datore di lavoro"
+   ]
+  ],
+  "lang": "Italian"
+ },
+ {
+  "id": "delivered",
+  "user": "USR-004",
+  "machine": "MCH-0001",
+  "q": "Quanti ordini abbiamo fatto e quanti sono stati consegnati?",
+  "facts": [
+   [
+    "3"
+   ],
+   [
+    "consegnat"
+   ]
+  ]
+ },
+ {
+  "id": "discount",
+  "user": "USR-004",
+  "machine": "MCH-0001",
+  "q": "What discount did revision 2 of QTE-2026-0009 have?",
+  "facts": [
+   [
+    "6%"
+   ]
+  ]
+ },
+ {
+  "id": "valid",
+  "user": "USR-004",
+  "machine": "MCH-0001",
+  "q": "Is any of our quotes still valid?",
+  "facts": [
+   [
+    "QTE-2026-0014"
+   ]
+  ],
+  "must_not": [
+   "QTE-2025-0005 is"
+  ]
+ },
+ {
+  "id": "spring20",
+  "user": "USR-003",
+  "machine": "MCH-0001",
+  "q": "Che molla devo mettere per avere 20 kg di carico verticale?",
+  "facts": [
+   [
+    "ross",
+    "red"
+   ]
+  ],
+  "must_not": [
+   "blu"
+  ]
+ },
+ {
+  "id": "spring25",
+  "user": "USR-002",
+  "machine": "MCH-0001",
+  "q": "Which spring gives a vertical load of 25 kg?",
+  "facts": [
+   [
+    "blue"
+   ]
+  ],
+  "must_not": [
+   "does not contain"
+  ]
+ },
+ {
+  "id": "uv-lamp",
+  "user": "USR-001",
+  "machine": "MCH-0002",
+  "q": "Come si sostituisce la lampada UV?",
+  "facts": [
+   [
+    "90"
+   ],
+   [
+    "guanti"
+   ]
+  ],
+  "must_not": [
+   "in movimento"
+  ]
+ },
+ {
+  "id": "height-end",
+  "user": "USR-006",
+  "machine": "MCH-0002",
+  "q": "Come si regola l'altezza della macchina con la distribuzione pick off?",
+  "facts": [
+   [
+    "bloccare",
+    "blocca"
+   ],
+   [
+    "colonna centrale"
+   ]
+  ],
+  "pages": [
+   48
+  ]
+ },
+ {
+  "id": "fault-thread",
+  "user": "USR-001",
+  "machine": "MCH-0002",
+  "q": "Il tappo è filettato troppo poco: cosa controllo?",
+  "facts": [
+   [
+    "molla",
+    "molle"
+   ],
+   [
+    "altezza"
+   ]
+  ]
+ },
+ {
+  "id": "air-none",
+  "user": "USR-001",
+  "machine": "MCH-0002",
+  "q": "Is the air pressure alarm still open?",
+  "must_not": [
+   "ALM-0017",
+   "ALM-0028",
+   "ALM-0029"
+  ]
+ },
+ {
+  "id": "high2",
+  "user": "USR-006",
+  "machine": "MCH-0003",
+  "q": "Which high priority alarms are not resolved yet?",
+  "facts": [
+   [
+    "ALM-0111"
+   ],
+   [
+    "ALM-0114"
+   ]
+  ],
+  "must_not": [
+   "ALM-0106",
+   "ALM-0113"
+  ]
+ },
+ {
+  "id": "doors",
+  "user": "USR-006",
+  "machine": "MCH-0003",
+  "q": "How many alarms were about an open door?",
+  "facts": [
+   [
+    "3"
+   ]
+  ],
+  "must_not": [
+   "TUNNEL"
+  ]
+ },
+ {
+  "id": "fire-it",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Si possono spegnere gli incendi sulla macchina con l'acqua?",
+  "pages": [
+   31
+  ],
+  "starts": [
+   "no"
+  ],
+  "lang": "Italian"
+ },
+ {
+  "id": "fire-bucket",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Se la macchina prende fuoco posso usare un secchio d'acqua?",
+  "starts": [
+   "no"
+  ]
+ },
+ {
+  "id": "moving-it",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Posso fare manutenzione su parti in movimento?",
+  "starts": [
+   "no"
+  ]
+ },
+ {
+  "id": "live-wires",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Posso toccare i fili sotto tensione?",
+  "starts": [
+   "no"
+  ]
+ },
+ {
+  "id": "h1-yes",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Posso usare un lubrificante H1?",
+  "starts": [
+   "sì",
+   "si,",
+   "yes"
+  ]
+ },
+ {
+  "id": "red-yes",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Can I stop the machine with the red button?",
+  "starts": [
+   "sì",
+   "si,",
+   "yes"
+  ]
+ },
+ {
+  "id": "torque-all-yes",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Devo regolare tutte le teste con la stessa coppia?",
+  "starts": [
+   "sì",
+   "si,",
+   "yes"
+  ]
+ },
+ {
+  "id": "star-end",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "How do I put the entry star-wheel back in time with the central one?",
+  "facts": [
+   [
+    "remove the key"
+   ]
+  ]
+ },
+ {
+  "id": "unused",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Cosa devo fare se la macchina resta inutilizzata per molto tempo?",
+  "facts": [
+   [
+    "lubrific"
+   ]
+  ],
+  "pages": [
+   224,
+   225
+  ]
+ },
+ {
+  "id": "disconnect",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "come stacco tutto per fare manutenzione?",
+  "facts": [
+   [
+    "lucchetto"
+   ]
+  ],
+  "pages": [
+   49,
+   50,
+   48
+  ]
+ },
+ {
+  "id": "dearest",
+  "user": "USR-014",
+  "machine": "MCH-0004",
+  "q": "Quanto costa il preventivo più caro?",
+  "facts": [
+   [
+    "30.500",
+    "30500"
+   ],
+   [
+    "QTE-2026-0012"
+   ]
+  ]
+ },
+ {
+  "id": "offtopic",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Che cos'è la fotosintesi?",
+  "must_not": [
+   "clorofilla",
+   "luce solare"
+  ]
+ },
+ {
+  "id": "belt-end",
+  "user": "USR-011",
+  "machine": "MCH-0005",
+  "q": "How do I adjust the belt of the head rotation motor?",
+  "facts": [
+   [
+    "tighten the plate"
+   ]
+  ],
+  "pages": [
+   132
+  ]
+ },
+ {
+  "id": "cone-end",
+  "user": "USR-013",
+  "machine": "MCH-0005",
+  "q": "How do I remove the closure cone?",
+  "facts": [
+   [
+    "by hand"
+   ]
+  ],
+  "must_not": [
+   "alternatively"
+  ]
+ },
+ {
+  "id": "grease-i",
+  "user": "USR-013",
+  "machine": "MCH-0005",
+  "q": "Fino a che temperatura resiste il lubrificante di tipo I?",
+  "facts": [
+   [
+    "150"
+   ]
+  ]
+ },
+ {
+  "id": "grease-k",
+  "user": "USR-011",
+  "machine": "MCH-0005",
+  "q": "What is the maximum temperature of type K lubricant?",
+  "facts": [
+   [
+    "140"
+   ]
+  ]
+ },
+ {
+  "id": "kit18000",
+  "user": "USR-013",
+  "machine": "MCH-0005",
+  "q": "What is in the 18000 hour spare part kit of the head?",
+  "facts": [
+   [
+    "Rod guide bush"
+   ],
+   [
+    "Upper bush"
+   ]
+  ],
+  "must_not": [
+   "Compensating"
+  ]
+ },
+ {
+  "id": "beer",
+  "user": "USR-017",
+  "machine": "MCH-0006",
+  "q": "Ho bevuto una birra, posso usare la macchina?",
+  "starts": [
+   "no"
+  ]
+ },
+ {
+  "id": "pressure-washer",
+  "user": "USR-016",
+  "machine": "MCH-0006",
+  "q": "Can I wash the machine with a pressure washer?",
+  "starts": [
+   "no"
+  ]
+ },
+ {
+  "id": "cotton",
+  "user": "USR-016",
+  "machine": "MCH-0006",
+  "q": "Posso pulire la testa con il cotone?",
+  "starts": [
+   "no"
+  ]
+ },
+ {
+  "id": "torque-yes",
+  "user": "USR-017",
+  "machine": "MCH-0006",
+  "q": "Posso regolare la coppia con la testa montata sulla macchina?",
+  "starts": [
+   "sì",
+   "si,",
+   "yes"
+  ]
+ },
+ {
+  "id": "chuck-grease",
+  "user": "USR-016",
+  "machine": "MCH-0006",
+  "q": "Devo ingrassare il mandrino prima di rimontarlo?",
+  "facts": [
+   [
+    "K"
+   ]
+  ],
+  "pages": [
+   96
+  ]
+ },
+ {
+  "id": "tickets-done",
+  "user": "USR-017",
+  "machine": "MCH-0006",
+  "q": "How many ticket were closed or resolved?",
+  "facts": [
+   [
+    "5"
+   ]
+  ],
+  "must_not": [
+   "There were 4",
+   "wait"
+  ]
+ },
+ {
+  "id": "temp-max",
+  "user": "USR-017",
+  "machine": "MCH-0006",
+  "q": "Qual è la temperatura più alta registrata?",
+  "facts": [
+   [
+    "54.1",
+    "54,1"
+   ]
+  ]
+ },
+ {
+  "id": "waiting",
+  "user": "USR-015",
+  "machine": "MCH-0006",
+  "q": "C'è un ticket in attesa di ricambi e abbiamo un preventivo ancora da decidere?",
+  "facts": [
+   [
+    "TCK-0006"
+   ],
+   [
+    "QTE-2026-0013"
+   ]
+  ]
+ },
+ {
+  "id": "rings6000",
+  "user": "USR-017",
+  "machine": "MCH-0006",
+  "q": "At how many hours should I change the magnetic rings?",
+  "facts": [
+   [
+    "6000"
+   ]
+  ],
+  "must_not": [
+   "does not specify"
+  ]
+ },
+ {
+  "id": "warranty",
+  "user": "USR-009",
+  "machine": "MCH-0007",
+  "q": "Cosa copre la garanzia?",
+  "pages": [
+   21
+  ]
+ },
+ {
+  "id": "star-cw",
+  "user": "USR-008",
+  "machine": "MCH-0007",
+  "q": "La stella non è in fase: cosa faccio?",
+  "must_not": [
+   "senso orario",
+   "clockwise"
+  ]
+ },
+ {
+  "id": "al082",
+  "user": "USR-009",
+  "machine": "MCH-0007",
+  "q": "Quanti allarmi AL082 non sono ancora risolti?",
+  "facts": [
+   [
+    "4 allarmi"
+   ]
+  ]
+ },
+ {
+  "id": "tickets-owner",
+  "user": "USR-009",
+  "machine": "MCH-0007",
+  "q": "Quanti ticket ha seguito il Plant Maintenance Manager?",
+  "facts": [
+   [
+    "2 ticket"
+   ],
+   [
+    "TCK-0057"
+   ],
+   [
+    "TCK-0065"
+   ]
+  ],
+  "must_not": [
+   "3 ticket"
+  ]
+ },
+ {
+  "id": "open5",
+  "user": "USR-009",
+  "machine": "MCH-0008",
+  "q": "Quali allarmi sono ancora aperti e non presi in carico?",
+  "facts": [
+   [
+    "ALM-0253"
+   ],
+   [
+    "ALM-0259"
+   ]
+  ],
+  "must_not": [
+   "ALM-0241",
+   "ALM-0254"
+  ]
+ },
+ {
+  "id": "open11",
+  "user": "USR-009",
+  "machine": "MCH-0008",
+  "q": "Which alarms are still open?",
+  "facts": [
+   [
+    "11"
+   ],
+   [
+    "ALM-0241"
+   ],
+   [
+    "ALM-0259"
+   ]
+  ]
+ },
+ {
+  "id": "ack6",
+  "user": "USR-009",
+  "machine": "MCH-0008",
+  "q": "Which alarms have been acknowledged but not resolved?",
+  "facts": [
+   [
+    "ALM-0241"
+   ],
+   [
+    "ALM-0260"
+   ]
+  ],
+  "must_not": [
+   "ALM-0253"
+  ]
+ },
+ {
+  "id": "saving",
+  "user": "USR-007",
+  "machine": "MCH-0008",
+  "q": "Quanto abbiamo risparmiato con lo sconto della revisione 2 di QTE-2025-0007?",
+  "facts": [
+   [
+    "628"
+   ]
+  ]
+ }
+]

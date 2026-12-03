@@ -1,4 +1,5 @@
 """HTTP entrypoint. Contract: docs/API_CONTRACT.md."""
+import logging
 from collections.abc import AsyncIterable
 
 from fastapi import FastAPI, HTTPException, Depends
@@ -9,8 +10,9 @@ from pydantic import BaseModel
 from typing import Annotated
 
 from app.access import get_machine, get_user
-from app.config import get_llm, MEMORY_DB
-from app.graph import build_graph
+from app.agents.documentation import language
+from app.config import get_llm, get_pick_llm, MEMORY_DB
+from app.graph import ID_TAIL, build_graph, fix_ids
 
 from contextlib import asynccontextmanager
 
@@ -22,13 +24,19 @@ async def lifespan(app: FastAPI):
     """Open the chat memory at startup, close it at shutdown."""
     global graph
     async with AsyncSqliteSaver.from_conn_string(str(MEMORY_DB)) as saver:
-        graph = build_graph(get_llm(), checkpointer=saver)
+        graph = build_graph(get_llm(), checkpointer=saver, pick_llm=get_pick_llm())
         yield
 
 
 app = FastAPI(title="AROL orchestrator", lifespan=lifespan)
 # replaced at startup by the SQLite one; tests (no startup) replace it with their own graph
-graph = build_graph(get_llm(), checkpointer=InMemorySaver())
+graph = build_graph(get_llm(), checkpointer=InMemorySaver(), pick_llm=get_pick_llm())
+
+
+UNAVAILABLE = {
+    "Italian": "Si è verificato un errore e non posso rispondere in questo momento. Riprova tra poco.",
+    "English": "Something went wrong and I cannot answer right now. Please try again in a moment.",
+}
 
 
 class ChatRequest(BaseModel):
@@ -62,21 +70,35 @@ async def chat(check: Annotated[dict, Depends(checked)]) -> AsyncIterable[Server
     req=check["req"]
     config = {"configurable": {"thread_id": f"{req.user_id}:{req.session_id}:{req.machine_id}"}}
     inputs = {"messages": [HumanMessage(req.message)], "machine_id": req.machine_id, "company_id" : check["company_id"], "visibility": check["visibility"], "serial_number": check["serial_number"]}
-    async for mode, chunk in graph.astream(inputs, config, stream_mode=["updates", "messages"]):
-        if mode == "updates":
-            for node, update in chunk.items():
-                if node == "router":
-                    # one event per domain: refused ones first, then the ones that will answer
-                    for domain in update["denied"]:
-                        yield event("denied", domain=domain, message=f"Your profile ({check["visibility"]}) cannot access {domain} data.")
-                    for domain in update["allowed"]:
-                        yield event("agent", name=domain)
-                elif node == "answer":
-                    for src in (update or {}).get("sources", []):
-                        yield event("source", **src)
-        else:
-            token, meta = chunk
-            # only the answer node talks to the user (condense and router stay silent)
-            if meta.get("langgraph_node") == "answer" and token.content:
-                yield event("token", text=token.content)
+    pending = ""  # answer text not sent yet: its end may still become an id to fix (graph.fix_ids)
+    try:
+        async for mode, chunk in graph.astream(inputs, config, stream_mode=["updates", "messages"]):
+            if mode == "updates":
+                for node, update in chunk.items():
+                    if node == "router":
+                        # one event per domain: refused ones first, then the ones that will answer
+                        for domain in update["denied"]:
+                            yield event("denied", domain=domain, message=f"Your profile ({check["visibility"]}) cannot access {domain} data.")
+                        for domain in update["allowed"]:
+                            if domain != "none":  # off-topic reply: no data source, no agent event (API contract unchanged)
+                                yield event("agent", name=domain)
+                    elif node == "answer":
+                        for src in (update or {}).get("sources", []):
+                            yield event("source", **src)
+            else:
+                token, meta = chunk
+                # only the answer node talks to the user (condense and router stay silent)
+                if meta.get("langgraph_node") == "answer" and token.content:
+                    pending += token.content
+                    tail = ID_TAIL.search(pending)
+                    cut = tail.start() if tail else len(pending)
+                    if cut:
+                        yield event("token", text=fix_ids(pending[:cut]))
+                        pending = pending[cut:]
+        if pending:
+            yield event("token", text=fix_ids(pending))
+    except Exception:
+        # the stream has already started (status 200), so the error is told as text: with Ollama off the user saw nothing at all
+        logging.exception("chat failed")
+        yield event("token", text=UNAVAILABLE["Italian" if language(req.message) == "Italian" else "English"])
     yield event("done")

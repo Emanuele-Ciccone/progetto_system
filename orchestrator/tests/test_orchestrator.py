@@ -10,6 +10,7 @@ from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import InMemorySaver
 
 import app.main
+from app import ingest
 from app.agents import commercial, documentation, telemetry
 from app.graph import build_graph, classify
 
@@ -156,7 +157,7 @@ def test_memory_not_shared_between_users(monkeypatch):
     # same session_id reused by another user (shared tablet, gateway bug): memories must stay apart
     graph = build_graph(FakeLLM(responses=["documentation"]), checkpointer=InMemorySaver())
     monkeypatch.setattr(app.main, "graph", graph)
-    monkeypatch.setattr(documentation, "vectorstore", lambda: SimpleNamespace(similarity_search=lambda *a, **k: []))
+    monkeypatch.setattr(documentation, "vectorstore", lambda: fake_store())
     client = TestClient(app.main.app)
     for user in ("USR-011", "USR-012"):  # full, then technician, same company and machine
         client.post("/chat", json={**BODY, "session_id": "shared", "user_id": user})
@@ -172,12 +173,19 @@ def test_manual_search_filtered_by_serial(monkeypatch):
         calls.append(k)  
         return []
 
+    gets = []
+
+    def fake_get(*a, **k):
+        gets.append(k)
+        return {"documents": [], "metadatas": []}
+
     graph = build_graph(FakeLLM(responses=["documentation"]), checkpointer=InMemorySaver())
     monkeypatch.setattr(app.main, "graph", graph)
-    monkeypatch.setattr(documentation, "vectorstore", lambda: SimpleNamespace(similarity_search=fake_search))
+    monkeypatch.setattr(documentation, "vectorstore", lambda: SimpleNamespace(similarity_search=fake_search, get=fake_get))
     TestClient(app.main.app).post("/chat", json=BODY)
 
     assert calls[0]["filter"] == {"serial": "17478"}  # never another company's manual
+    assert gets and all(g["where"] == {"serial": "17478"} for g in gets)  # keyword search (and alarm rows) too
 
 
 # --- page citations (source events) ---
@@ -192,7 +200,9 @@ def sources(data):
 
 def test_sources_reach_frontend_without_duplicates(monkeypatch):
     # 3 chunks found, two from the same page -> 2 source events, in search order
-    status, data = call_chat(monkeypatch, BODY, router_answer="documentation", docs=[chunk(86), chunk(86), chunk(87)])
+    answer = "See [17478_manual_EN.pdf p.86] and [17478_manual_EN.pdf p.87]."
+    status, data = call_chat(monkeypatch, BODY, router_answer="documentation", answer=answer,
+                             docs=[chunk(86), chunk(86), chunk(87)])
     assert status == 200
     assert sources(data) == [("17478_manual_EN.pdf", 86), ("17478_manual_EN.pdf", 87)]
 
@@ -204,15 +214,23 @@ def test_only_cited_pages_are_sources(monkeypatch):
     assert sources(data) == [("17478_manual_EN.pdf", 86)]
 
 
-def test_no_citation_keeps_all_found_pages(monkeypatch):
-    # small models sometimes forget to cite: better all found pages than none
-    status, data = call_chat(monkeypatch, BODY, router_answer="documentation", answer="Check the air supply.", docs=[chunk(86), chunk(87)])
-    assert sources(data) == [("17478_manual_EN.pdf", 86), ("17478_manual_EN.pdf", 87)]
+def test_no_citation_no_sources(monkeypatch):
+    # an answer that cites nothing (e.g. "the manual does not say") must not come with unrelated pages
+    status, data = call_chat(monkeypatch, BODY, router_answer="documentation",
+                             answer="The manual excerpts do not explain this.", docs=[chunk(86), chunk(87)])
+    assert sources(data) == []
 
 
 def test_two_citations_on_one_line(monkeypatch):
     # both citations must count, not only the last one (greedy regex trap)
     answer = "Check the air [17478_manual_EN.pdf p.86] then the valve [17478_manual_EN.pdf p.87]."
+    status, data = call_chat(monkeypatch, BODY, router_answer="documentation", answer=answer, docs=[chunk(86), chunk(87), chunk(88)])
+    assert sources(data) == [("17478_manual_EN.pdf", 86), ("17478_manual_EN.pdf", 87)]
+
+
+def test_two_pages_in_one_citation(monkeypatch):
+    # gemma4 wrote "[17478_manual_EN.pdf p.140, 141]": the second page was lost
+    answer = "Cleaning intervals and washing [17478_manual_EN.pdf p.86, 87]."
     status, data = call_chat(monkeypatch, BODY, router_answer="documentation", answer=answer, docs=[chunk(86), chunk(87), chunk(88)])
     assert sources(data) == [("17478_manual_EN.pdf", 86), ("17478_manual_EN.pdf", 87)]
 
@@ -235,8 +253,37 @@ def agent_prompt(llm):
     return llm.calls[-1][0].content  # last call = documentation agent, message 0 = system prompt
 
 
+def test_keyword_search_finds_exact_words_the_vectors_miss(monkeypatch):
+    # vectors return an unrelated page; the chunk with "STOP button" must still reach the top through BM25
+    stop = Document(page_content="9.8 WORKING CYCLE STOP Press the red STOP button to stop the closing machine.",
+                    metadata={"doc": "17478_manual_EN.pdf", "page": 137, "serial": "17478"})
+    other = Document(page_content="Lubrication of the worm pin every 250 hours.",
+                     metadata={"doc": "17478_manual_EN.pdf", "page": 229, "serial": "17478"})
+    monkeypatch.setattr(documentation, "vectorstore", lambda: fake_store(docs=[other], manual=[stop, other]))
+    pages = [d.metadata["page"] for d in documentation.search("How do I stop the machine?", "17478")]
+    assert 137 in pages
+
+
+def test_table_rows_split_own_text_and_shared_cells():
+    # PyPDF flattens the merged cells of rows 60-68: rows 61-62 are left with their title only
+    rows = documentation.table_rows(ALARM_PAGE.page_content)
+    assert rows == {60: "Test description of row 60. Test reset of row 60.", 61: "", 62: ""}
+
+
+def test_shared_row_text_is_written_in_the_note(monkeypatch):
+    # the general note ("rows without a description share the row above") was applied to AL062 but not to AL066
+    # (RESULTS.md section 21): the shared text is now copied into the note for the asked row
+    llm = RecordingLLM(responses=["documentation", "Close the door."])
+    call_chat(monkeypatch, AL062, manual=[ALARM_PAGE], llm=llm)
+    prompt = agent_prompt(llm)
+    assert ('Row 62 has no text of its own (merged cells in the PDF): its whole text is the one of row 60: '
+            '"Test description of row 60. Test reset of row 60."') in prompt
+    # the general "report both" note made the LLM invent a reset for AL021 (section 29): only for unresolved rows
+    assert "report both" not in prompt
+
+
 def test_alarm_row_comes_first(monkeypatch):
-    llm = RecordingLLM(responses=["documentation", "Close the door."])  # no citation -> all pages kept
+    llm = RecordingLLM(responses=["documentation", "Close the door. [17478_manual_EN.pdf p.86] [17478_manual_EN.pdf p.87]"])
     status, data = call_chat(monkeypatch, AL062, docs=[chunk(87)], manual=[ALARM_PAGE, DECOY], llm=llm)
     assert status == 200
     # exact row first, semantic result after, no "162" decoy
@@ -247,11 +294,46 @@ def test_alarm_row_comes_first(monkeypatch):
     assert prompt.index("row starting with") < prompt.index("[17478_manual_EN.pdf p.86]")
 
 
-def test_alarm_code_lowercase_with_space(monkeypatch):
+def test_alarm_code_lowercase_or_as_a_word(monkeypatch):
+    for message in ("what is al062?", "what is AL 62?", "Cosa significa l'allarme 62?", "what is AL-062?"):
+        llm = RecordingLLM(responses=["documentation", "Close the door."])
+        call_chat(monkeypatch, {**BODY, "message": message}, manual=[ALARM_PAGE], llm=llm)
+        assert 'row starting with "62"' in agent_prompt(llm), message
+
+
+def test_italian_al_before_a_number_is_not_an_alarm_code():
+    # "al 60%" became AL060 and put an unrelated alarm row at the top of the prompt (RESULTS.md section 25)
+    assert documentation.alarm_codes("Posso far lavorare la macchina al 60% della velocità nominale?") == []
+    assert documentation.alarm_codes("Quanti allarmi dal 20 luglio al 31 luglio?") == []
+    assert documentation.alarm_codes("Al 31 luglio quanti allarmi c'erano?") == []
+
+
+def test_every_alarm_code_of_the_question_is_looked_up(monkeypatch):
+    # only the first code was looked up: "AL017 e AL062" answered "the manual has no information on AL062"
+    assert [n for n, _ in documentation.alarm_codes("Che differenza c'è tra l'allarme AL017 e l'allarme AL062?")] == [17, 62]
     llm = RecordingLLM(responses=["documentation", "Close the door."])
-    body = {**BODY, "message": "what is al 62?"}
-    call_chat(monkeypatch, body, manual=[ALARM_PAGE], llm=llm)
+    call_chat(monkeypatch, {**BODY, "message": "AL017 or AL062?"}, manual=[ALARM_PAGE], llm=llm)
     assert 'row starting with "62"' in agent_prompt(llm)
+
+
+def test_alarm_outside_the_catalogue_found_by_row_number(monkeypatch):
+    # AL021 was never raised by any machine (not in table Alarms): its row is found on the alarm table page by number,
+    # and its shared text is still written in the note. Same shape as p.83 (row 21 shares row 20), invented text.
+    page83 = Document(page_content="MESSAGE DESCRIPTION RESET MODE\n20 HEIGHT MAXIMUM LIMIT \nREACHED (SQ5)\n"
+                      "Test description of row 20.\n21 HEIGHT MINIMUM LIMIT \nREACHED (SQ6)\n",
+                      metadata={"doc": "17478_manual_EN.pdf", "page": 83, "serial": "17478"})
+    lube = Document(page_content="21 GREASE POINTS\nTest lubrication text.",  # a "21 ..." line outside the alarm table
+                    metadata={"doc": "17478_manual_EN.pdf", "page": 229, "serial": "17478"})
+    assert documentation.alarm_codes("What does AL021 mean?") == [(21, "")]
+    llm = RecordingLLM(responses=["documentation", "Height limit. [17478_manual_EN.pdf p.83]"])
+    status, data = call_chat(monkeypatch, {**BODY, "message": "What does AL021 mean?"}, manual=[page83, lube], llm=llm)
+    prompt = agent_prompt(llm)
+    assert 'Alarm AL021 is the row starting with "21"' in prompt
+    assert ('Row 21 has no text of its own (merged cells in the PDF): its whole text is the one of row 20: '
+            '"Test description of row 20.". Report only this text for AL021; if it has no reset instruction, '
+            'say that the manual gives none.') in prompt
+    assert "GREASE POINTS" not in prompt.split("[17478_manual_EN.pdf p.83]")[0]  # the p.229 chunk is not an alarm row
+    assert sources(data) == [("17478_manual_EN.pdf", 83)]
 
 
 def test_alarm_not_in_this_machines_manual(monkeypatch):
@@ -264,6 +346,7 @@ def test_alarm_not_in_this_machines_manual(monkeypatch):
     assert status == 200
     prompt = agent_prompt(llm)
     assert "AL062 is not listed in this machine's manual" in prompt
+    assert "translate this note when the question is not in English" in prompt  # copied in English to Italian questions
     assert "17478" not in prompt  # never another machine's manual
     assert sources(data) == []  # random pages under "not listed" would mislead the user
 
@@ -335,11 +418,12 @@ def test_router_gets_rewritten_question(monkeypatch):
     assert llm.calls[3][-1].content == "How do I reset alarm AL062?"
 
 
-def test_agent_still_answers_the_real_conversation(monkeypatch):
-    # rewrite is for searching only: the answering LLM sees the user's actual words
+def test_agent_answers_the_standalone_question_without_old_answers(monkeypatch):
+    # with the whole history the LLM copied its own old (wrong) answer from the chat memory instead of the
+    # current data (RESULTS.md section 21): the answering LLM sees only the rewritten question
     llm, _, _ = two_turns(monkeypatch)
     agent_msgs = llm.calls[4]
-    assert [m.content for m in agent_msgs[1:]] == ["What does alarm AL062 mean?", "Close the door.", "How do I reset it?"]
+    assert [m.content for m in agent_msgs[1:]] == ["How do I reset alarm AL062?"]
 
 
 # --- telemetry agent (phase 5): SQL summary of the machine, then the LLM ---
@@ -349,8 +433,23 @@ def test_production_counts_only_productive_hours():
     # E9: production/uptime are 0 when the machine does not produce; averaging all 720 hours
     # would give ~880 bph and ~21% uptime for MCH-0004
     s = telemetry.status_section("MCH-0004")
-    assert "Production in the 162 productive hours: average 3919 bph = 87% of nominal 4500 bph" in s
+    assert "Production in the 162 productive hours only: average 3919 bph = 87% of nominal 4500 bph" in s
     assert "uptime 93.5%" in s
+
+
+def test_energy_of_the_whole_30_days():
+    # "How much energy in the last 30 days?" got 776.1 kWh, the productive hours only (RESULTS.md section 27)
+    s = telemetry.status_section("MCH-0004")
+    assert "Energy in the whole last 30 days (720 hours, producing or not): 947.1 kWh (776.1 kWh of them in the productive hours)." in s
+
+
+def test_alarm_severity_says_if_resolved_and_most_recent_alarm():
+    # a resolved Critical alarm (ALM-0116) was called active; "the last alarm" was the last UNRESOLVED one
+    s = telemetry.alarms_section("MCH-0004")
+    assert "Critical: 1 (all resolved)" in s and "Medium: 7 (1 not resolved)" in s
+    assert "Most recent alarm: ALM-0054" not in s  # MCH-0001's
+    assert "Most recent alarm: ALM-0054 2026-08-04T19:41 AL095_CAPS_SORTER_DISCONNECT_OFF (Low, Resolved)." in telemetry.alarms_section("MCH-0001")
+    assert "not the current state" in telemetry.status_section("MCH-0004")  # health notes are past hours
 
 
 def test_health_notes_show_overhaul_flag():
@@ -365,6 +464,17 @@ def test_unresolved_alarms_only():
     assert "ALM-0115" not in s  # Resolved: must not be listed as unresolved
 
 
+def test_repeated_alarms_are_only_codes_seen_twice_or_more():
+    # MCH-0004: AL019 raised 4 times, every other code once. The LLM read a "top 5" list (AL019: 4, AL020: 1, ...)
+    # plus two unresolved alarms as "2 repeated alarms": the repeated line must hold AL019 only.
+    s = telemetry.alarms_section("MCH-0004")
+    repeated = next(line for line in s.splitlines() if line.startswith("Repeated alarm codes"))
+    assert "AL019_CAPS_SORTER_UPPER_DOOR_OPEN: 4" in repeated
+    assert "AL020" not in repeated
+    once = next(line for line in s.splitlines() if line.startswith("Alarm codes seen once"))
+    assert "AL020_HEIGHT_MAXIMUM_LIMIT_REACHED" in once and "AL019" not in once
+
+
 def test_alarm_code_ties_in_stable_order():
     # three codes with 6 occurrences: ordered by code, so the text never changes between runs
     s = telemetry.alarms_section("MCH-0007")
@@ -374,7 +484,7 @@ def test_alarm_code_ties_in_stable_order():
 def test_tickets_without_alarm_are_kept():
     # E2: an inner JOIN would drop TCK-0016 and TCK-0063 (overhauls with no alarm) -> 12 instead of 14
     s = telemetry.tickets_section("MCH-0007")
-    assert s.startswith("Maintenance tickets: 14 -")
+    assert s.startswith("Maintenance tickets: 14 (12 opened for an alarm, 2 not originated by an alarm) -")
     assert "TCK-0063 2026-08-03 Overhaul (Critical, Open, AROL Technical Service) not originated by an alarm" in s
     assert "TCK-0065 2026-08-05 Overhaul (High, Open, Plant Maintenance Manager) for alarm ALM-0228 AL031_HEADS_MOTOR_OVERLOAD" in s
 
@@ -405,6 +515,13 @@ def test_current_revision_is_the_highest_even_if_rejected():
     # E7: rev 3 Rejected is the current state, not the earlier revisions
     s = commercial.quotes_section("CMP-002")
     assert "QTE-2025-0003" in s and "Status: current revision 3 Rejected; no order exists for this quote." in s
+
+
+def test_quote_validity_compared_with_today():
+    # E5: QTE-2026-0013 (Submitted, valid until 2026-07-30) was offered as "open and valid" on 2026-08-05 (RESULTS.md section 28)
+    s = commercial.quotes_section("CMP-004")
+    assert "QTE-2026-0013 (GBP, created 2026-06-15, valid until 2026-07-30, validity expired)" in s
+    assert "valid until 2026-08-27, still valid today" in commercial.quotes_section("CMP-001")  # QTE-2026-0014, Draft
 
 
 def test_quote_without_order_is_listed():
@@ -475,7 +592,15 @@ def test_commercial_prompt_is_about_the_users_company(monkeypatch):
     assert "QTE-2025-0003" not in prompt and "ORD-2026-0007" not in prompt  # CMP-002 data never
     assert "Today is 2026-08-05" in prompt
     assert "never apply it again" in prompt  # net prices
-    assert "purchase price of the installed machines is not in the data" in prompt  # E11
+    assert "purchase price of the installed machines themselves is not in the data" in prompt  # E11
+
+
+def test_every_agent_prompt_asks_for_the_users_language():
+    # with one domain the agent's prompt is used alone: without this rule Italian questions got English answers
+    # ("Alarm AL062 is not listed in this machine's manual.", RESULTS.md section 24)
+    for prompt in (documentation.PROMPT, telemetry.PROMPT, commercial.PROMPT):
+        assert "Reply in the same language as the user's question" in prompt
+        assert prompt.index("Reply in the same language") < prompt.index("Answer ONLY")  # with the rules, before the data
 
 
 def test_prompt_examples_are_not_real_ids_of_other_customers():
@@ -521,8 +646,24 @@ def test_frequent_alarms_reach_the_manual_with_telemetry(monkeypatch):
     prompt = agent_prompt(llm)
     assert 'Alarm AL019 (CAPS_SORTER_UPPER_DOOR_OPEN) is the row starting with "19"' in prompt
     assert "[17478_manual_EN.pdf p.83]" in prompt
-    assert "Alarm AL066 is not listed in this machine's manual." in prompt  # not in the fake manual
+    # AL066 raised once, looked up too, not in the fake manual: not named (the user did not ask for it), one sentence
+    assert "Alarm AL066 is not listed" not in prompt
+    assert "None of this machine's other alarm codes is described in its manual." in prompt
+    assert "AL019 was raised 4 times on this machine (repeated)." in prompt
     assert "=== TELEMETRY ===" in prompt and "=== DOCUMENTATION ===" in prompt  # one combined answer
+
+
+def test_one_off_alarms_reach_the_manual_labelled_not_repeated(monkeypatch):
+    # "how do I fix all the alarms?" needs the remedy of AL020 too (raised once): its row is in the prompt,
+    # labelled "not repeated" so the LLM does not call it recurring
+    al020 = Document(page_content="20 HEIGHT MAXIMUM LIMIT \nREACHED (SQ5)\nTest description of row 20.\n",
+                     metadata={"doc": "17478_manual_EN.pdf", "page": 83, "serial": "17478"})
+    llm = RecordingLLM(responses=["telemetry,documentation", "AL019 four times, AL020 once."])
+    call_chat(monkeypatch, {**WHY_ALARMS, "user_id": "USR-011"}, manual=[AL019_PAGE, al020], llm=llm)
+    prompt = agent_prompt(llm)
+    assert 'Alarm AL020 (HEIGHT_MAXIMUM_LIMIT_REACHED) is the row starting with "20"' in prompt
+    assert "AL020 was raised once on this machine (not repeated)." in prompt
+    assert "Test description of row 20." in prompt
 
 
 def test_commercial_user_gets_no_alarm_codes(monkeypatch):
@@ -590,9 +731,10 @@ def test_clean_page_removes_headers_and_printed_page_numbers():
 
 def test_alarm_code_written_in_full_is_recognised():
     # the README writes codes in full ("AL017_LOW_AIR_PRESSURE"): "_" after the digits is not a word boundary
-    assert documentation.alarm_mnemonic("What does AL017_LOW_AIR_PRESSURE mean?") == (17, "LOW_AIR_PRESSURE")
-    assert documentation.alarm_mnemonic("What does alarm AL017 mean?") == (17, "LOW_AIR_PRESSURE")
-    assert documentation.alarm_mnemonic("What does AL999 mean?") is None  # not in the catalogue
+    assert documentation.alarm_codes("What does AL017_LOW_AIR_PRESSURE mean?") == [(17, "LOW_AIR_PRESSURE")]
+    assert documentation.alarm_codes("What does alarm AL017 mean?") == [(17, "LOW_AIR_PRESSURE")]
+    assert documentation.alarm_codes("What does AL999 mean?") == [(999, "")]  # not in the catalogue: looked up by number
+    assert documentation.alarm_codes("Which alarms has ALM-0124?") == []  # alarm id, not a code
 
 
 def test_lubrication_rows_become_sentences():
@@ -606,3 +748,411 @@ def test_lubrication_rows_become_sentences():
     assert any(r.startswith("Lubrication point list: Test screw") and "every 3500 hours" in r for r in rows)
     assert any(r.startswith("Lubrication point list: Test cam") and "every 2000 hours" in r for r in rows)
     assert lubrication_rows("Test bearing B 1 901A\n 7 400") == []  # only on the lubrication table pages
+
+
+def test_machine_identity_reaches_every_profile(monkeypatch):
+    # E13: PLC and software version (Machines) are machine identity, visible to every user of the company,
+    # also to a commercial user (USR-014) who may not see telemetry (section 29)
+    llm = RecordingLLM(responses=["documentation", "Software 2.3.1."])
+    call_chat(monkeypatch, {**BODY, "user_id": "USR-014", "message": "Which software version does it have?"}, llm=llm)
+    prompt = agent_prompt(llm)
+    assert "control: SIEMENS-SIMATIC-S7; software version: 2.3.1." in prompt
+    assert "Machine MCH-0004 (serial 17478): model M-EURO-VP-IES" in prompt
+
+
+def test_uptime_given_over_all_hours_and_productive_hours():
+    # "uptime over the last 30 days?" got the productive-hours mean (93.5%) only: both numbers, each labelled
+    s = telemetry.status_section("MCH-0004")
+    assert "Uptime over the whole last 30 days (720 hours, producing or not): 21.0%; uptime in the 162 productive hours only: 93.5%." in s
+
+
+def test_pick_sections_from_this_manual_index(monkeypatch):
+    # "switch off" is not in the manual; the LLM picks "9.8 WORKING CYCLE STOP" from the index of THIS manual.
+    # The table of contents chunk (same titles + dot leaders) is never returned, an invented title is ignored.
+    toc = Document(page_content="9.8 WORKING CYCLE STOP ........ 126\n9.9 EMERGENCY STOP ........ 126\n10 MAINTENANCE ........ 130",
+                   metadata={"doc": "17478_manual_EN.pdf", "page": 5, "serial": "17478"})
+    stop = Document(page_content="9.8 WORKING CYCLE STOP\nPress the red STOP button.\n9.9 EMERGENCY STOP\nPress EMERGENCY.",
+                    metadata={"doc": "17478_manual_EN.pdf", "page": 137, "serial": "17478"})
+    other = Document(page_content="9.8 WORKING CYCLE STOP\nSame title, another serial.",
+                     metadata={"doc": "15610_manual_EN.pdf", "page": 99, "serial": "15610"})
+    monkeypatch.setattr(documentation, "vectorstore", lambda: fake_store(manual=[toc, stop, other]))
+    llm = RecordingLLM(responses=["spegnere la macchina\nhow to stop the machine\n9.8 WORKING CYCLE STOP\n42 INVENTED TITLE"])
+    found = documentation.pick_sections(llm, "How do I switch off the machine?", "17478")
+    assert [d.metadata["page"] for d in found] == [137]
+    assert "9.9 EMERGENCY STOP" in llm.calls[0][0].content and "........" not in llm.calls[0][0].content
+
+
+def test_picked_section_titles_are_never_streamed(monkeypatch):
+    # the section pick ran inside the "answer" node and its reply ("9.8 WORKING CYCLE STOP ...") was streamed to the
+    # user before the answer: it is now its own node, and only the answer's tokens reach the frontend
+    stop = Document(page_content="9.8 WORKING CYCLE STOP\nPress the red STOP button.",
+                    metadata={"doc": "17478_manual_EN.pdf", "page": 137, "serial": "17478"})
+    llm = RecordingLLM(responses=["documentation", "spegnere la macchina\nhow to stop the machine\n9.8 WORKING CYCLE STOP", "Press STOP. [17478_manual_EN.pdf p.137]"])
+    status, data = call_chat(monkeypatch, {**BODY, "message": "How do I switch off the machine?"}, manual=[stop], llm=llm)
+    text = "".join(d["text"] for d in data if d["type"] == "token")
+    assert text == "Press STOP. [17478_manual_EN.pdf p.137]"
+    assert "Press the red STOP button." in agent_prompt(llm)  # the picked section reached the prompt
+
+
+def test_every_revision_line_names_its_quote():
+    # QTE-2025-0003 and QTE-2026-0011 both have a "rev 3" about turrets: without the quote id on the line the LLM
+    # gave the first one the 8% discount of the second (section 32)
+    s = commercial.quotes_section("CMP-002")
+    assert "  QTE-2025-0003 rev 3 2025-05-26 Rejected, discount 10%" in s
+    assert "  QTE-2026-0011 rev 3 2026-05-06 Approved, discount 8%" in s
+
+
+def test_revision_line_says_what_changed_from_the_previous_one():
+    # "what changed" answered from one line: the LLM had added the summary of the other turret quote
+    s = commercial.quotes_section("CMP-002")
+    assert ("41850.00 EUR: changes from rev 2: Final offer at 10% discount, declined by the customer on budget grounds; "
+            "discount 7% -> 10%, net total 50034.00 -> 41850.00 EUR") in s
+    assert "rev 1 2025-04-15 Superseded, discount 0% (already in the prices), net total 58700.00 EUR: " \
+           "Initial proposal for full turret overhaul including reducer\n" in s  # first revision: nothing to compare
+
+
+def test_pick_query_joins_the_users_and_the_manuals_wording(monkeypatch):
+    # line 2 (user's words) and line 3 (manual's words) are searched together
+    lube = Document(page_content="4.2 LUBRICATION\nEvery 250 hours.", metadata={"doc": "x_manual_EN.pdf", "page": 54, "serial": "99998"})
+    monkeypatch.setattr(documentation, "vectorstore", lambda: fake_store(manual=[lube]))
+    llm = RecordingLLM(responses=["ingrassare la torretta\ngrease the turret\nturret lubrication\n4.2 LUBRICATION"])
+    assert documentation.pick_titles(llm, "How often do I grease the turret?", "99998") == (
+        "grease the turret turret lubrication", ["4.2 LUBRICATION"])
+
+
+def test_pick_query_is_the_line_after_the_italian_action(monkeypatch):
+    # line 1 = action as Italian infinitive (fixes "spengo" read as "turn on"), line 2 = English query, then titles
+    stop = Document(page_content="9.8 WORKING CYCLE STOP\nPress the red STOP button.",
+                    metadata={"doc": "17478_manual_EN.pdf", "page": 137, "serial": "17478"})
+    monkeypatch.setattr(documentation, "vectorstore", lambda: fake_store(manual=[stop]))
+    llm = RecordingLLM(responses=["spegnere la macchina\nhow to switch off the machine\n9.8 WORKING CYCLE STOP"])
+    assert documentation.pick_titles(llm, "Come spengo la macchina?", "17478") == (
+        "how to switch off the machine", ["9.8 WORKING CYCLE STOP"])
+
+
+def test_reference_to_a_printed_page_brings_that_page(monkeypatch):
+    # "8.8 PNEUMATIC CONNECTION" only says "see the table page 12": printed page 12 is PDF page 23 in the 17478
+    # (offset from the table of contents), where the air pressure is
+    meta = lambda page: {"doc": "x_manual_EN.pdf", "page": page, "serial": "99999"}
+    toc = Document(page_content="4.3 TECHNICAL DATA ........ 12\n8.8 PNEUMATIC CONNECTION ........ 56\n9 USE ........ 60",
+                   metadata=meta(4))
+    data = Document(page_content="4.3 TECHNICAL DATA\nSterile air min. pressure 6 bar", metadata=meta(23))
+    pneu = Document(page_content="8.8 PNEUMATIC CONNECTION\nConnect the air, see the table page 12.", metadata=meta(67))
+    monkeypatch.setattr(documentation, "vectorstore", lambda: fake_store(manual=[toc, data, pneu]))
+    documentation.page_offset.cache_clear()
+    try:
+        assert documentation.page_offset("99999") == 11
+        assert documentation.references("99999", [pneu]) == [data]
+        assert documentation.references("99999", [data]) == []  # no reference, nothing added
+    finally:
+        documentation.page_offset.cache_clear()
+
+
+def test_last_seven_days_per_day():
+    # "how much did it produce yesterday?" / "energy this week?" had only 30-day totals
+    s = telemetry.status_section("MCH-0004")
+    assert "Last 7 days, per day: 2026-08-04 (yesterday): 8 productive hours, about 30461 pieces, 45.2 kWh; 2026-08-03:" in s
+    assert "Total of these 7 days: about 144274 pieces, 215.3 kWh." in s
+
+
+def test_language_of_the_question():
+    # read last in the prompt: "Che tempo fa domani a Torino?" got an English answer
+    from app.agents.documentation import language
+    assert language("Che tempo fa domani a Torino?") == "Italian"
+    assert language("Non c'è un tasto che toglie la corrente?") == "Italian"
+    assert language("How do I disconnect the power supply of the machine?") == "English"
+    assert language("AL017?") is None
+
+
+def test_answer_prompt_ends_with_the_language_of_the_question(monkeypatch):
+    llm = RecordingLLM(responses=["telemetry", "Nessun allarme aperto."])
+    status, data = call_chat(monkeypatch, {**BODY, "message": "Quali allarmi sono aperti?"}, llm=llm)
+    assert agent_prompt(llm).endswith("The user's question is in Italian: write the whole answer in Italian.")
+
+
+def test_search_words_are_stemmed():
+    # "After switching off, how long can the inverters..." never met "switched off" / "inverter" in the manual
+    assert documentation.keywords("switching inverters disconnected") == documentation.keywords("switch inverter disconnect")
+    assert documentation.keywords("bar caps") == ["bar", "caps"]  # short words untouched
+
+
+def test_bottles_and_bottle_are_one_search_word():
+    # the "-es" cut made "bottles" -> "bottl" while "bottle" stayed "bottle"
+    assert documentation.keywords("bottles") == documentation.keywords("bottle")
+
+
+def test_italian_question_searches_with_the_english_query_only(monkeypatch):
+    # the manual is English: the Italian question's own search pushed p.151 from 4th to 8th
+    asked = []
+    monkeypatch.setattr(documentation, "search", lambda q, serial, k=4: asked.append(q) or [])
+    monkeypatch.setattr(documentation, "section_chunks", lambda serial, titles: [])
+    monkeypatch.setattr(documentation, "prohibitions", lambda question, q, serial: asked.append(f"prohibitions: {q}") or [])
+    documentation.retrieve("Le bottiglie si rompono durante la tappatura, cosa devo controllare?", "15610", [], "bottles breaking")
+    assert asked == ["bottles breaking", "prohibitions: bottles breaking"]
+    asked.clear()
+    documentation.retrieve("Bottles break while they are being capped, why?", "15610", [], "bottles breaking")
+    assert asked == ["Bottles break while they are being capped, why?", "bottles breaking", "prohibitions: bottles breaking"]
+
+
+def test_tickets_still_open_are_counted():
+    # "how many tickets are still open?" mixed in closed ones
+    s = telemetry.tickets_section("MCH-0002")
+    assert s.endswith("Tickets still open (not Closed or Resolved): 1 - TCK-0047 (In progress, Medium priority, Maintenance Man, not originated by an alarm).")
+    # "how many tickets did the Plant Maintenance Manager follow?" got 3, then 2
+    assert "Tickets per owner: AROL Technical Service 10 (" in telemetry.tickets_section("MCH-0007")
+    assert "Plant Maintenance Manager 2 (TCK-0057, TCK-0065)." in telemetry.tickets_section("MCH-0007")
+
+
+def test_quotes_ranked_by_total_and_orders_per_year():
+    # "most expensive quote?" got the wrong one; "maintenance cost last year?" got the purchase-price sentence
+    s = commercial.quotes_section("CMP-001")
+    assert ("Quotes by net total of their current revision, highest first: QTE-2025-0001 45837.50 EUR; "
+            "QTE-2025-0005 15927.40 EUR; QTE-2026-0009 15472.40 EUR; QTE-2026-0014 10950.00 EUR; QTE-2025-0008 7291.20 EUR.") in s
+    # a tie and the most recent approved revision, computed (section 50)
+    assert "Number of revisions per quote, most first: QTE-2025-0003 3; QTE-2026-0011 3;" in commercial.quotes_section("CMP-002")
+    assert "Most recent revision with each status (by issue date): Approved: QTE-2026-0009 rev 2 (2026-02-11);" in s
+    assert commercial.orders_section("CMP-003").startswith(
+        "Orders: 2. Per year of the order date: 2025: 1 order(s), net total 22100.00 EUR; 2026: 1 order(s), net total 30500.00 EUR.")
+
+
+def test_off_topic_request_gets_a_reply_and_no_refusal(monkeypatch):
+    # "Scrivimi una mail per il mio capo" went to commercial: a technician got only a refusal
+    llm = RecordingLLM(responses=["none", "Posso aiutarla solo con la macchina."])
+    status, data = call_chat(monkeypatch, {**BODY, "message": "Scrivimi una mail per il mio capo."}, llm=llm)
+    assert [d for d in data if d["type"] in ("agent", "denied")] == []
+    assert "".join(d["text"] for d in data if d["type"] == "token") == "Posso aiutarla solo con la macchina."
+    assert "Never carry out the request itself" in agent_prompt(llm)
+
+
+def test_item_lines_carry_the_quote_total_and_unresolved_alarms_are_counted():
+    # "what does the HMI upgrade quote cost?" got the item price only; "open alarms?" got 13 for 14
+    s = commercial.quote_lines_section("CMP-003")
+    assert "SIMATIC HMI panel software upgrade to v2.4.0 with extended alarm historian - 8900.00 EUR, for MCH-0004 " \
+           "(the quote has 3 item(s), net total 30500.00 EUR)" in s
+    s = telemetry.alarms_section("MCH-0007")
+    assert "Unresolved alarms: 14 (9 Acknowledged, 5 Open) - ALM-0177" in s
+    assert "Critical alarms (last 30 days): ALM-0186" in s  # critical ones listed by id (section 58)
+
+
+def test_technical_data_page_is_found(monkeypatch):
+    # "In che senso ruota questa macchina?" missed the technical data page: now always in the documentation context
+    meta = lambda page: {"doc": "x_manual_EN.pdf", "page": page, "serial": "99997"}
+    cover = Document(page_content="Model X\nPitch diameter 288 mm.", metadata=meta(1))
+    data = Document(page_content="4.3 TECHNICAL DATA\nPitch diameter 288 mm.\nDirection of rotation Clockwise\nWeight 1450 kg.", metadata=meta(23))
+    monkeypatch.setattr(documentation, "vectorstore", lambda: fake_store(manual=[cover, data]))
+    documentation.technical_data.cache_clear()
+    try:
+        assert documentation.technical_data("99997") == data
+    finally:
+        documentation.technical_data.cache_clear()
+
+
+def test_printed_page_references_become_pdf_pages(monkeypatch):
+    # "as described in 4.4.8 ... page 18": the LLM cited p.18 (printed); the viewer opens PDF pages (offset 11 in the 17478)
+    ref = Document(page_content="5.5 RESIDUAL RISKS\nSee 4.4.8 SIGNS page 18.",
+                   metadata={"doc": "17478_manual_EN.pdf", "page": 50, "serial": "17478"})
+    monkeypatch.setattr(documentation, "page_offset", lambda serial: 11)
+    llm = RecordingLLM(responses=["documentation", "See the signs [17478_manual_EN.pdf p.29]."])
+    call_chat(monkeypatch, {**BODY, "message": "Quali sono i rischi residui?"}, docs=[ref], llm=llm)
+    prompt = agent_prompt(llm)
+    assert "See 4.4.8 SIGNS page 29." in prompt and "page 18" not in prompt
+
+
+def test_ids_missing_a_leading_zero_are_fixed():
+    # the LLM wrote "QTE-2026-012" for QTE-2026-0012 in every order summary
+    from app.graph import fix_ids
+    assert fix_ids("da QTE-2026-012 rev 1, ORD-2026-8 e ALM-124, TCK-32.") == "da QTE-2026-0012 rev 1, ORD-2026-0008 e ALM-0124, TCK-0032."
+    assert fix_ids("QTE-2026-0012 rev 1, 2026-08-12, 120 hours") == "QTE-2026-0012 rev 1, 2026-08-12, 120 hours"
+
+
+def test_streamed_answer_fixes_an_id_split_across_tokens(monkeypatch):
+    # tokens "QTE-2026-01" + "2 rev 1": the end of the text is held back until the id is complete
+    llm = RecordingLLM(responses=["commercial", "Ordine da QTE-2026-012 rev 1."])
+    status, data = call_chat(monkeypatch, {**BODY, "user_id": "USR-011", "message": "Quale ordine?"}, llm=llm)
+    assert "".join(d["text"] for d in data if d["type"] == "token") == "Ordine da QTE-2026-0012 rev 1."
+
+
+def test_discounts_ranked_highest_first():
+    # the list of the discounts, each with the money it saved (the prices are already discounted)
+    assert ("Revisions with a discount, highest first: QTE-2025-0003 rev 3 10%, worth 4650.00 EUR; "
+            "QTE-2026-0011 rev 3 8%, worth 2648.00 EUR;") in commercial.quotes_section("CMP-002")
+    assert "QTE-2025-0007 rev 2 4%, worth 628.80 EUR." in commercial.quotes_section("CMP-002")
+    assert "Revisions with a discount, highest first: none." in commercial.quotes_section("CMP-004")
+
+
+def test_daily_line_has_size_change_hours():
+    # "was there a format change last week?": the daily line now has the hours of size change / maintenance / alarm
+    assert "2026-08-01: 18 productive hours, about 633998 pieces, 58.0 kWh (4 h size change)" in telemetry.status_section("MCH-0001")
+
+
+def test_prohibitions_about_the_question_reach_the_context(monkeypatch):
+    # "Can I do maintenance on moving parts?" got "yes": p.50 forbids it and was not in the context
+    class Words:  # embeddings made of three words, enough to rank the sentences
+        def embed_query(self, t):
+            return [float(w in t.lower()) + 0.01 for w in ("water", "moving", "guards")]
+        def embed_documents(self, ts):
+            return [self.embed_query(t) for t in ts]
+    def doc(text, page):
+        return Document(page_content=text, metadata={"page": page, "source": "m.pdf"})
+    chunks = [doc("Wear gloves. It is forbidden to carry out maintenance on moving components.", 50),
+              doc("It is forbidden to extinguish fires with water. Other text.", 31), doc("Do not use without guards.", 43)]
+    monkeypatch.setattr(documentation, "manual_sections", lambda serial: ([], chunks))
+    monkeypatch.setattr(documentation, "get_embeddings", Words)
+    documentation.prohibition_rules.cache_clear()
+    found = documentation.prohibitions("can I use water?", "extinguish fire on the closing machine with water", "test-serial", limit=1)
+    assert [(d.metadata["page"], d.page_content) for d in found] == [(31, "It is forbidden to extinguish fires with water.")]
+    monkeypatch.setattr(documentation, "search", lambda q, serial, k=4: [doc("5.4 procedures", 49)])
+    monkeypatch.setattr(documentation, "section_chunks", lambda serial, titles: [])
+    monkeypatch.setattr(documentation, "references", lambda serial, sections: [])
+    assert [d.metadata["page"] for d in documentation.retrieve("Can I do it?", "test-serial", [], "moving parts")][:2] == [49, 50]
+    documentation.prohibition_rules.cache_clear()
+    # only the rule and its list, not the rest of the page ("water 35 °C" answered "you can")
+    text = "Water at 35 °C is allowed. It is absolutely forbidden to clean with: • water jets under pressure. • steam."
+    assert documentation.prohibition_text(text).startswith("It is absolutely forbidden to clean with: ")
+    assert "water jets under pressure" in documentation.prohibition_text(text)
+
+
+def test_section_text_of_the_next_page_is_kept(monkeypatch):
+    # the belt procedure stopped before its last step (p.132: tighten the bolts, put the casing back)
+    pages = [d.metadata["page"] for d in documentation.continuation(
+        "A4344", ["11.5.7 ADJUSTING THE HEAD ROTATION MOTOR BELT TENSION"])]
+    assert pages == [131, 132]
+    monkeypatch.setattr(documentation, "search", lambda q, serial, k=4: [])
+    monkeypatch.setattr(documentation, "prohibitions", lambda question, q, serial: [])
+    titles = ["11.5.7 ADJUSTING THE HEAD ROTATION MOTOR BELT TENSION"]
+    assert [d.metadata["page"] for d in documentation.retrieve("belt?", "A4344", titles, "belt")][-2:] == [131, 132]
+
+
+def test_unresolved_alarms_of_a_repeated_code_and_quotes_waiting():
+    assert "; AL086_LINE_EMERGENCY_PRESSED: 2 (ALM-0024 Acknowledged, ALM-0043 Open). Any other code: 0." in telemetry.alarms_section("MCH-0001")
+    s = commercial.quotes_section("CMP-004")
+    assert ("Quotes waiting for the customer's decision (current revision Submitted): "
+            "QTE-2026-0013 (valid until 2026-07-30, validity expired).") in s
+
+
+def test_delivered_orders_are_counted():
+    s = commercial.orders_section("CMP-001")
+    assert "Orders delivered or installed: 3 of 3 (ORD-2025-0001, ORD-2025-0004, ORD-2026-0006)." in s
+    assert "Orders delivered or installed: 1 of 2 (ORD-2025-0003)." in commercial.orders_section("CMP-003")
+
+
+def test_kit_table_columns_are_read_from_positions():
+    # "Magnetic rings x x" in the plain text: every part was put in the 3000 hour kit
+    positions = [(107, 652, "SPARE PART KIT"), (372, 652, "Working hours"), (298, 638, "3000"), (365, 638, "6000"),
+                 (429, 638, "12000"), (31, 625, "Compensating spring"), (279, 625, "x"), (31, 556, "Magnetic rings"),
+                 (346, 556, "x"), (413, 556, "x"), (76, 477, "Service the closing head"), (31, 400, "Not a part"), (279, 400, "x")]
+    rows = ingest.kit_rows(positions)
+    assert rows == [("Compensating spring", "3000"), ("Magnetic rings", "6000, 12000")]
+    text = ingest.with_kit_hours("3000 6000 12000\nCompensating spring x\nMagnetic rings x x\nend", rows)
+    assert text.splitlines()[1:3] == ["Compensating spring: in the 3000 working hours kit", "Magnetic rings: in the 6000, 12000 working hours kit"]
+
+
+def test_one_page_cannot_fill_the_search_results(monkeypatch):
+    # the 7 one-row chunks of the lubrication point list left no room for the table of the lubricants
+    rows = [Document(page_content=f"lubricant point {i}", metadata={"page": 138}) for i in range(7)]
+    table = Document(page_content="lubricant temperature table", metadata={"page": 135})
+
+    class Store:
+        def similarity_search(self, q, k, filter):
+            return [*rows, table]
+
+        def get(self, where):
+            return {"documents": [d.page_content for d in [*rows, table]], "metadatas": [d.metadata for d in [*rows, table]]}
+    monkeypatch.setattr(documentation, "vectorstore", Store)
+    pages = [d.metadata["page"] for d in documentation.search("lubricant point", "x", k=4)]
+    assert 135 in pages
+
+
+def test_prohibitions_are_apart_from_the_excerpts(monkeypatch):
+    # among the excerpts, "it is forbidden to work on moving components" ended up in answers about greasing the chuck
+    def doc(text, page, **more):
+        return Document(page_content=text, metadata={"page": page, "doc": "m.pdf", "serial": "17478", **more})
+    monkeypatch.setattr(documentation, "retrieve", lambda *a, **k: [doc("grease the chuck", 96), doc("It is forbidden", 25, rule=True)])
+    prompt, _ = documentation.context({"question": "grease?", "serial_number": "17478", "machine_id": "MCH-0004"})
+    assert prompt.index("grease the chuck") < prompt.index("Prohibitions written in the manual") < prompt.index("It is forbidden")
+
+
+@pytest.fixture(autouse=True)
+def no_page_list(request, monkeypatch):
+    """The fake LLMs answer a fixed sequence of calls: no page list, no extra call (the tests of the list set their own)."""
+    if "page_list" not in request.node.name:
+        monkeypatch.setattr(documentation, "page_list", lambda serial: "")
+
+
+def test_page_list_lets_the_llm_choose_pages(monkeypatch):
+    # "i tappi non scendono dal selezionatore" never reached the fault table, which has no title (p.152)
+    monkeypatch.setattr(documentation, "page_list", lambda serial: "50: How do I empty the sorter?\n152: Why aren't the caps coming out of the sorter?")
+    llm = RecordingLLM(responses=["152, 999, 50, 152"])  # 999 is not in the list
+    assert documentation.pick_pages(llm, "i tappi non scendono", "15610") == [152, 50]
+    chunk = Document(page_content="FAULT CAUSE REMEDY caps", metadata={"page": 152})
+    monkeypatch.setattr(documentation, "manual_sections", lambda serial: ([], [chunk]))
+    monkeypatch.setattr(documentation, "search", lambda q, serial, k=4: [])
+    monkeypatch.setattr(documentation, "prohibitions", lambda question, q, serial: [])
+    assert documentation.retrieve("i tappi non scendono", "x", [], "empty the sorter", [152]) == [chunk]
+
+
+def test_page_list_takes_lines_from_the_whole_page(monkeypatch, tmp_path):
+    f = tmp_path / "s.json"
+    f.write_text(json.dumps({"S": {"10": ["a?", "b?", "c?", "d?", "e?", "f?"], "9": ["x?"], "11": []}}))
+    monkeypatch.setattr(documentation, "SUMMARIES", f)
+    assert documentation.page_list.__wrapped__("S") == "9: x?\n10: a? b? d? f?"
+
+
+def test_picked_page_continues_and_extremes_are_computed(monkeypatch):
+    # the star-wheel timing (p.250) ends on p.251: "screw the fixing central bolt"
+    assert 251 in [d.metadata["page"] for d in documentation.continuation("17478", [], [250])]
+    assert "highest 54.1 °C" in telemetry.status_section("MCH-0006")
+
+
+def test_language_of_questions_without_common_words():
+    # the article "i" was counted as the English "I": an Italian question was answered in English
+    assert documentation.language("Chi deve autorizzare i lavori sull'impianto sotto tensione?") == "Italian"
+    assert documentation.language("Dove si possono ordinare i lubrificanti?") == "Italian"
+    assert documentation.language("Can I use water?") == "English"
+    assert documentation.language("AL017?") is None
+
+
+def test_alarms_and_tickets_are_grouped_by_status_and_type():
+    s = telemetry.alarms_section("MCH-0008")
+    assert "Unresolved alarms: 11 (6 Acknowledged, 5 Open) - " in s
+    assert "Open: ALM-0253, ALM-0256, ALM-0257, ALM-0258, ALM-0259." in s
+    assert "Critical 3: ALM-0024 AL086_LINE_EMERGENCY_PRESSED, ALM-0041 AL024_FRONT_PANEL_EMERGENCY_PRESSED, ALM-0043" in telemetry.alarms_section("MCH-0001")
+    t = telemetry.tickets_section("MCH-0006")
+    assert "Tickets finished (Closed or Resolved): 5 (TCK-0015, TCK-0020, TCK-0056, TCK-0061, TCK-0064)." in t
+    assert "Scheduled maintenance 2 (TCK-0014, TCK-0039)" in telemetry.tickets_section("MCH-0001")
+
+
+def test_long_procedure_is_followed_to_its_last_page():
+    # the height adjustment (p.45-48) stopped at p.46: the screws were never locked again
+    assert [d.metadata["page"] for d in documentation.continuation("17203", [], [45])] == [46, 47, 48]
+
+
+def test_user_gets_a_message_when_the_llm_is_unreachable(monkeypatch):
+    # with Ollama off the answer was empty: status 200 and no event
+    class Broken:
+        async def astream(self, *a, **k):
+            raise ConnectionError("no ollama")
+            yield
+    monkeypatch.setattr(app.main, "graph", Broken())
+    r = TestClient(app.main.app).post("/chat", json={"session_id": "s", "user_id": "USR-012", "machine_id": "MCH-0004", "message": "Come si ferma la macchina?"})
+    assert r.status_code == 200 and "non posso rispondere" in r.text and "event: done" in r.text
+    assert "no ollama" not in r.text  # the technical error stays in the server log
+
+
+def test_spring_rows_are_sentences():
+    # "20 RED" was read as the row next to it: blue, 25 kg
+    text = ingest.with_spring_rows("Load Kgf Colour Code\n4 None P07D00621300\n20 RED P03D00363500\n80 YEL- LOW P07D00621700\nFig. 1")
+    assert "Spring for a load of 20 Kgf: colour RED, code P03D00363500." in text
+    assert "load of 4 Kgf: colour none" in text and "load of 80 Kgf: colour YELLOW" in text and text.endswith("Fig. 1")
+    assert ingest.with_spring_rows("20 RED P03D00363500") == "20 RED P03D00363500"  # no spring table, nothing changes
+
+
+def test_group_kit_marks_get_the_hours_of_their_column():
+    # "the manual gives no hours for the magnetic rings": the column was lost in the text
+    positions = [(407, 666, "1000"), (458, 666, "3000"), (509, 666, "6000"), (468, 632, "x"), (518, 545, "x"),
+                 (407, 430, "1000"), (458, 430, "3000"), (509, 430, "6000"), (416, 415, "x")]
+    text = "SPARE PARTS KIT Working hours 1000 3000 6000\nSprings:\nCompensation spring\nEjector spring\nx\nMagnetic rings x\nO-rings: x"
+    out = ingest.with_group_kit_hours(text, positions)
+    assert "Ejector spring\n(all the parts of this group: in the 3000 working hours kit)" in out
+    assert "Magnetic rings: in the 6000 working hours kit" in out and "O-rings: in the 1000 working hours kit" in out
+    assert ingest.with_group_kit_hours(text, positions[:5]) == text  # marks that do not match: the text is not touched

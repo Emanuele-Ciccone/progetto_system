@@ -23,13 +23,20 @@
   {"q": "How much did the last service order cost?", "domains": ["commercial"]},
   {"q": "Which quotes are still waiting for our decision?", "domains": ["commercial"]},
   {"q": "Qual è lo sconto dell'ultima revisione del preventivo?", "domains": ["commercial"]},
-  {"q": "When was the machine delivered and how much did it cost?", "domains": ["commercial"]},
 
+  {"q": "When was the machine delivered and how much did it cost?", "domains": ["documentation", "commercial"]},
   {"q": "Why is this machine generating repeated alarms?", "domains": ["telemetry", "documentation"]},
   {"q": "What periodic maintenance is due for this machine, and when?", "domains": ["telemetry", "documentation"]},
   {"q": "L'allarme AL019 è ancora aperto? E come si risolve?", "domains": ["telemetry", "documentation"]},
   {"q": "How can I order spare parts for this machine?", "domains": ["documentation", "commercial"]},
   {"q": "The head is overheating: is there already a quote for the overhaul?", "domains": ["telemetry", "commercial"]},
   {"q": "Is the service we ordered related to the alarms of the last weeks?", "domains": ["telemetry", "commercial"]},
-  {"q": "La macchina si ferma spesso: cosa dice il manuale e cosa risulta dai dati?", "domains": ["telemetry", "documentation"]}
+  {"q": "La macchina si ferma spesso: cosa dice il manuale e cosa risulta dai dati?", "domains": ["telemetry", "documentation"]},
+  {"q": "Dimmi tutti i codici di allarme su questa macchina e come risolverli.", "domains": ["telemetry", "documentation"]},
+  {"q": "List all the alarm codes raised on this machine and how to fix each of them.", "domains": ["telemetry", "documentation"]},
+
+  {"q": "Quali allarmi ha avuto questa macchina?", "domains": ["telemetry"]},
+
+  {"q": "Which alarm messages can this machine display and what do they mean?", "domains": ["documentation"]},
+  {"q": "Cosa significa l'allarme AL020 su questa macchina?", "domains": ["documentation"]}
 ]

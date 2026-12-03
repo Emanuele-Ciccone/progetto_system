@@ -25,5 +25,15 @@
   {"serial": "17203", "q": "How much does the machine weigh and how much electrical power does it use?", "pages": [18]},
 
   {"serial": "A2064", "q": "What is the supply voltage of the machine?", "pages": [10]},
-  {"serial": "A2064", "q": "How do I change the oil of the variable speed drive?", "pages": [63]}
+  {"serial": "A2064", "q": "How do I change the oil of the variable speed drive?", "pages": [63]},
+  {"serial": "17478", "q": "Come spengo la macchina?", "pages": [137, 74]},
+  {"serial": "17478", "q": "How do I stop the machine?", "pages": [137]},
+  {"serial": "17478", "q": "How do I switch off the machine?", "pages": [137, 74]},
+  {"serial": "17478", "q": "Come fermo la macchina in emergenza?", "pages": [137]},
+  {"serial": "17478", "q": "Come si arresta la macchina?", "pages": [137]},
+  {"serial": "17478", "q": "Ogni quanto devo ingrassare la macchina?", "pages": [228, 229]},
+  {"serial": "17478", "q": "Come tolgo la corrente alla macchina?", "pages": [49, 74]},
+  {"serial": "17478", "q": "Non c'è un tasto o interruttore che toglie la corrente alla macchina?", "pages": [49, 74]},
+  {"serial": "17478", "q": "Is there a switch that cuts the power to the machine?", "pages": [49, 74]},
+  {"serial": "17478", "q": "How do I disconnect the power supply of the machine?", "pages": [49, 74]}
 ]

@@ -9,10 +9,17 @@ from app.access import query_all, query_one
 PROMPT = """You are a commercial assistant for a customer of AROL capping machines. Today is {today}.
 The user is looking at machine {machine_id} (delivered {delivery}). The quotes and orders below cover
 all machines of their company: each quote item says which machine it is for.
+Reply in the same language as the user's question: English question -> English answer, Italian question -> Italian answer.
 Answer ONLY from the data below. If it does not contain the answer, say so.
 Prices are net: the discount is already applied, never apply it again.
-The purchase price of the installed machines is not in the data: say it is not available, never estimate it.
-When you mention a quote, revision or order, cite its id (format QTE-YYYY-NNNN rev N, ORD-YYYY-NNNN).
+The purchase price of the installed machines themselves is not in the data: if asked, say it is not available,
+never estimate it. What the company spent on quotes and orders (parts, services, maintenance) is in the data.
+When you mention a quote, revision or order, cite its id exactly as written, with four digits after the year
+(QTE-2026-0012 rev 1, ORD-2025-0003).
+When you describe a revision, also give its status (for example Approved, Rejected, Expired).
+When you mention a quote whose validity has expired, say so.
+When the user names a quote by one of its items, give the net total of the quote's current revision and the price
+of that item.
 
 {data}"""
 
@@ -54,10 +61,61 @@ def quotes_section(company_id: str) -> str:
         current = revs[-1] if revs else None  # ordered by revisionNumber: last = highest = current
         quote_state = f"current revision {current[0]} {current[1]}" if current else "no revision"
         order = f"order {order_id}" if order_id else "no order exists for this quote"
-        lines.append(f"{quote_id} ({currency}, created {created}, valid until {valid_until}): {description}. "f"Status: {quote_state}; {order}.")
+        # validity compared with today here, as for the order delivery dates: QTE-2026-0013 (valid until 2026-07-30)
+        # was offered as "open and valid" on 2026-08-05
+        validity = f"valid until {valid_until}" + (", validity expired" if valid_until < TODAY else ", still valid today")
+        lines.append(f"{quote_id} ({currency}, created {created}, {validity}): {description}. "f"Status: {quote_state}; {order}.")
+        prev = None
         for number, status, issued, discount, summary, total in revs:
             net = f"net total {total:.2f} {currency}" if total is not None else "no lines"
-            lines.append(f"  rev {number} {issued} {status}, discount {discount:.0%} (already in the prices), {net}: {summary}")
+            # the quote id on every revision line: two quotes had a "rev 3" about turrets, and the LLM gave
+            # QTE-2025-0003 the 8% discount of QTE-2026-0011 rev 3 (RESULTS.md section 32)
+            line = f"  {quote_id} rev {number} {issued} {status}, discount {discount:.0%} (already in the prices), {net}: "
+            if prev:
+                # what changed, computed here: asked "what changed" the LLM added the summary of the other turret
+                # quote. The summary stays inside the changes: with the numbers after it, the answer listed only the
+                # numbers and lost "declined by the customer" (RESULTS.md section 37)
+                line += f"changes from rev {prev[0]}: {summary}; discount {prev[1]:.0%} -> {discount:.0%}"
+                if prev[2] is not None and total is not None:
+                    line += f", net total {prev[2]:.2f} -> {total:.2f} {currency}"
+            else:
+                line += summary
+            lines.append(line)
+            prev = (number, discount, total)
+    # "which is our most expensive quote?" got QTE-2026-0009 (15472.40) instead of QTE-2025-0001 (45837.50): the LLM
+    # compares numbers badly, so the order is computed here (RESULTS.md section 40)
+    ranked = sorted(((revs[-1][5], q[0], q[3]) for q in quotes if (revs := by_quote.get(q[0])) and revs[-1][5] is not None),
+                    reverse=True)
+    lines.append("Quotes by net total of their current revision, highest first: "
+                 + "; ".join(f"{qid} {total:.2f} {cur}" for total, qid, cur in ranked) + ".")
+    # computed too: "which quote had the most revisions?" missed a tie, "the most recent approved quote" got an older one
+    # (dates compared by the LLM, RESULTS.md section 50)
+    counts = sorted(((len(revs), qid) for qid, revs in by_quote.items()), key=lambda c: (-c[0], c[1]))
+    # "which quote is valid until the end of August?" got one of August 2025, expired (RESULTS.md section 52)
+    valid = [f"{q[0]} (valid until {q[2]})" for q in quotes if q[2] >= TODAY]
+    lines.append("Quotes still valid today: " + ("; ".join(valid) if valid else "none") + ".")
+    # "a quote still to be decided?" got "none": QTE-2026-0013 was still Submitted, with its validity expired (section 62)
+    waiting = [f"{q[0]} (valid until {q[2]}{', validity expired' if q[2] < TODAY else ''})" for q in quotes
+               if (revs := by_quote.get(q[0])) and revs[-1][1] == "Submitted"]
+    lines.append("Quotes waiting for the customer's decision (current revision Submitted): " + ("; ".join(waiting) or "none") + ".")
+    # "the highest discount we got?" got "not available" (RESULTS.md section 56)
+    discounts = sorted(((rev[3], qid, rev[0]) for qid, revs in by_quote.items() for rev in revs if rev[3]), reverse=True)
+    # the money too: "how much did the discount save?" got only the percentage. The prices are already discounted, so the
+    # saving is net / (1 - discount) * discount (RESULTS.md section 67)
+    def saving(qid, number):
+        rev = next(r for r in by_quote[qid] if r[0] == number)
+        cur = next(q[3] for q in quotes if q[0] == qid)
+        return f", worth {rev[5] / (1 - rev[3]) * rev[3]:.2f} {cur}" if rev[5] is not None else ""
+    lines.append("Revisions with a discount, highest first: "
+                 + ("; ".join(f"{qid} rev {n} {d:.0%}{saving(qid, n)}" for d, qid, n in discounts) if discounts else "none") + ".")
+    lines.append("Number of revisions per quote, most first: " + "; ".join(f"{qid} {n}" for n, qid in counts) + ".")
+    latest = {}
+    for qid, revs in by_quote.items():
+        for number, status, issued, *_ in revs:
+            if status not in latest or issued > latest[status][0]:
+                latest[status] = (issued, qid, number)
+    lines.append("Most recent revision with each status (by issue date): "
+                 + "; ".join(f"{st}: {qid} rev {n} ({d})" for st, (d, qid, n) in sorted(latest.items())) + ".")
     return "\n".join(lines)
 
 
@@ -77,10 +135,17 @@ def quote_lines_section(company_id: str) -> str:
     if not rows:
         return "Quote items: none."
     lines = ["Items of the current revision of each quote (net prices):"]
+    totals = {}
+    for quote_id, _, _, price, _, _ in rows:
+        n, t = totals.get(quote_id, (0, 0.0))
+        totals[quote_id] = (n + 1, t + price)
     for quote_id, revision, machine_id, price, description, currency in rows:
         # E1: lines of a new machine not installed yet have no machineId
         target = f"for {machine_id}" if machine_id else "not tied to an installed machine"
-        lines.append(f"  {quote_id} rev {revision}: {description} - {price:.2f} {currency}, {target}")
+        # the quote total on every item: "what does the HMI upgrade quote cost?" got only the item price (section 44)
+        n, total = totals[quote_id]
+        lines.append(f"  {quote_id} rev {revision}: {description} - {price:.2f} {currency}, {target} "
+                     f"(the quote has {n} item(s), net total {total:.2f} {currency})")
     return "\n".join(lines)
 
 def orders_section(company_id: str) -> str:
@@ -108,7 +173,18 @@ def orders_section(company_id: str) -> str:
     ):
         fulfilment.setdefault(order_id, []).append(f"{status} {count}")
 
-    lines = [f"Orders: {len(orders)}"]
+    # "how much did maintenance cost last year?" got the purchase-price sentence (RESULTS.md section 40): totals per
+    # year of the order date, computed here
+    years = {}
+    for o in orders:
+        y = years.setdefault((o[3][:4], o[7]), [0, 0.0])
+        y[0] += 1
+        y[1] += o[9] or 0
+    lines = [f"Orders: {len(orders)}. Per year of the order date: "
+             + "; ".join(f"{y}: {n} order(s), net total {t:.2f} {cur}" for (y, cur), (n, t) in sorted(years.items())) + "."]
+    # "how many orders and how many delivered?" listed the delivered lines and no longer said 3 of 3 (RESULTS.md section 62)
+    done = [o[0] for o in orders if o[6] in ("Delivered", "Installed")]
+    lines.append(f"Orders delivered or installed: {len(done)} of {len(orders)}" + (f" ({', '.join(done)})" if done else "") + ".")
     for order_id, quote_id, status, ordered, valid_until, delivery, shipment, currency, revision, total in orders:
         when = f"expected delivery {delivery}" if delivery > TODAY else f"delivery date {delivery} (past)"
         late = f" Ordered after the quote validity ended ({valid_until})." if ordered > valid_until else ""

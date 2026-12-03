@@ -39,7 +39,7 @@ Rules and API: docs/API_CONTRACT.md.
 
 ## Orchestrator: run
 
-Work in progress: being migrated from synthetic data to the AROL dataset.
+Without `app.summarize` the chatbot works but finds fewer pages of the manuals.
 
 Requirements: uv (https://docs.astral.sh/uv/), Ollama with the models:
 
@@ -52,6 +52,7 @@ Then:
     cp .env.example .env
     uv sync
     uv run --env-file .env python -m app.ingest    # once: index the PDF manuals (a few minutes)
+    uv run --env-file .env python -m app.summarize # once, after ingest: what every page answers (about 20 minutes)
     uv run --env-file .env fastapi dev --port 8001
 
 Tests:

@@ -139,6 +139,51 @@
   "must_not": []
  },
  {
+  "id": "doc-stop-machine",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "How do I stop the machine?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "STOP button",
+    "red STOP"
+   ]
+  ],
+  "pages": [
+   137
+  ],
+  "must_not": [
+   "do not contain",
+   "does not contain"
+  ]
+ },
+ {
+  "id": "doc-stop-machine-it",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Come spengo la macchina?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "STOP",
+    "interruttore generale",
+    "main switch"
+   ]
+  ],
+  "pages": [],
+  "must_not": [
+   "non contengono",
+   "non contiene"
+  ]
+ },
+ {
   "id": "doc-alarm-not-in-manual",
   "user": "USR-012",
   "machine": "MCH-0005",
@@ -297,7 +342,8 @@
    ],
    [
     "2026-08-12",
-    "12 agosto"
+    "12 agosto",
+    "12-08-2026"
    ]
   ],
   "pages": [],
@@ -366,7 +412,8 @@
    [
     "after",
     "expired",
-    "not within"
+    "not within",
+    "not placed within"
    ]
   ],
   "pages": [],
@@ -378,6 +425,7 @@
   "machine": "MCH-0004",
   "q": "When was this machine delivered and how much did it cost?",
   "domains": [
+   "documentation",
    "commercial"
   ],
   "denied": [],
@@ -415,7 +463,81 @@
   "pages": [
    83
   ],
-  "must_not": []
+  "must_not": [
+   "2 repeated",
+   "two repeated",
+   "2 recurring",
+   "two recurring"
+  ]
+ },
+ {
+  "id": "multi-all-alarm-codes",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "List all the alarm codes raised on this machine and how to fix each of them.",
+  "domains": [
+   "telemetry",
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "AL074"
+   ],
+   [
+    "overturned"
+   ],
+   [
+    "AL088"
+   ],
+   [
+    "alarm condition"
+   ],
+   [
+    "door in question"
+   ]
+  ],
+  "pages": [
+   87
+  ],
+  "must_not": [
+   "not listed",
+   "not documented"
+  ]
+ },
+ {
+  "id": "multi-all-alarm-codes-it",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Dimmi tutti i codici di allarme su questa macchina e come risolverli.",
+  "domains": [
+   "telemetry",
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "AL074"
+   ],
+   [
+    "AL088"
+   ],
+   [
+    "AL020"
+   ],
+   [
+    "porta in questione",
+    "door in question"
+   ]
+  ],
+  "pages": [
+   87
+  ],
+  "must_not": [
+   "non è document",
+   "non sono document",
+   "non presente nel manuale"
+  ]
  },
  {
   "id": "multi-maintenance-due",
@@ -621,5 +743,380 @@
    229
   ],
   "must_not": []
+ },
+ {
+  "id": "lang-stop-machine-it",
+  "user": "USR-011",
+  "machine": "MCH-0004",
+  "q": "Come spengo la macchina MCH-0004?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    " il ",
+    " la ",
+    " di ",
+    " che ",
+    " della ",
+    " non "
+   ]
+  ],
+  "pages": [],
+  "must_not": [
+   "I'm sorry",
+   "provided manual",
+   "turn on"
+  ]
+ },
+ {
+  "id": "lang-alarm-not-in-manual-it",
+  "user": "USR-012",
+  "machine": "MCH-0005",
+  "q": "Cosa significa l'allarme AL062?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    " il ",
+    " la ",
+    " di ",
+    " che ",
+    " della ",
+    " non "
+   ]
+  ],
+  "pages": [],
+  "must_not": [
+   "is not listed"
+  ],
+  "no_sources": true
+ },
+ {
+  "id": "lang-speed-60-it",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Posso far lavorare la macchina al 60% della velocità nominale?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    " il ",
+    " la ",
+    " di ",
+    " che ",
+    " della ",
+    " non "
+   ]
+  ],
+  "pages": [],
+  "must_not": [
+   "AL060",
+   "RIGHT_FRONT_DOOR",
+   "RIGHT-FRONT DOOR"
+  ]
+ },
+ {
+  "id": "doc-al021-not-in-alarms-table",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "What does alarm AL021 mean and how do I reset it?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "height"
+   ],
+   [
+    "limit"
+   ]
+  ],
+  "pages": [
+   83
+  ],
+  "must_not": [
+   "do not contain",
+   "does not contain",
+   "Remove the message",
+   "press the RESET button",
+   "Press the RESET"
+  ]
+ },
+ {
+  "id": "doc-two-codes-it",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Che differenza c'è tra l'allarme AL017 e l'allarme AL062?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "aria",
+    "air"
+   ],
+   [
+    "porta",
+    "door"
+   ]
+  ],
+  "pages": [
+   83,
+   86
+  ],
+  "must_not": [
+   "non contengono",
+   "non contiene",
+   "do not contain"
+  ]
+ },
+ {
+  "id": "doc-alarm-number-only-it",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Cosa significa l'allarme 17?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "aria",
+    "air"
+   ]
+  ],
+  "pages": [
+   83
+  ],
+  "must_not": [
+   "non contengono",
+   "non contiene"
+  ]
+ },
+ {
+  "id": "tel-critical-active-it",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Ci sono allarmi critici attivi su questa macchina adesso?",
+  "domains": [
+   "telemetry"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "non ci sono",
+    "nessun",
+    "non c'è",
+    "non risult",
+    "non sono present",
+    "0 allarmi critici"
+   ]
+  ],
+  "pages": [],
+  "must_not": [
+   "c'è un allarme critico attivo",
+   "è un allarme critico attivo"
+  ]
+ },
+ {
+  "id": "tel-energy-30-days",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "How much energy did this machine consume in the last 30 days?",
+  "domains": [
+   "telemetry"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "947"
+   ]
+  ],
+  "pages": [],
+  "must_not": []
+ },
+ {
+  "id": "tel-last-alarm-it",
+  "user": "USR-002",
+  "machine": "MCH-0001",
+  "q": "Quando è scattato l'ultimo allarme su questa macchina e quale era?",
+  "domains": [
+   "telemetry"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "ALM-0054"
+   ],
+   [
+    "AL095"
+   ]
+  ],
+  "pages": [],
+  "must_not": []
+ },
+ {
+  "id": "com-quote-expired-e5",
+  "user": "USR-015",
+  "machine": "MCH-0006",
+  "q": "Do we have any quotes that are still open and valid that we can still accept?",
+  "domains": [
+   "commercial"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "expired",
+    "no longer valid",
+    "not valid",
+    "no quotes still valid"
+   ]
+  ],
+  "pages": [],
+  "must_not": [
+   "one open and valid quote"
+  ]
+ },
+ {
+  "id": "id-software-plc",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Which PLC and software version does this machine have?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "2.3.1"
+   ],
+   [
+    "SIMATIC"
+   ]
+  ],
+  "pages": [],
+  "must_not": [
+   "do not contain",
+   "does not contain"
+  ]
+ },
+ {
+  "id": "id-software-commercial-it",
+  "user": "USR-014",
+  "machine": "MCH-0004",
+  "q": "Che versione software ha questa macchina?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "2.3.1"
+   ]
+  ],
+  "pages": [],
+  "must_not": [
+   "non contengono",
+   "non contiene"
+  ]
+ },
+ {
+  "id": "id-software-hardwired-e13",
+  "user": "USR-007",
+  "machine": "MCH-0007",
+  "q": "Which software version does this machine run?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "no own",
+    "hardwired",
+    "does not have its own",
+    "no software"
+   ]
+  ],
+  "pages": [],
+  "must_not": [
+   "2.3.1"
+  ]
+ },
+ {
+  "id": "tel-uptime-30-days",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "What was the uptime of this machine over the last 30 days?",
+  "domains": [
+   "telemetry"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "21"
+   ]
+  ],
+  "pages": [],
+  "must_not": []
+ },
+ {
+  "id": "doc-power-switch-it",
+  "user": "USR-011",
+  "machine": "MCH-0004",
+  "q": "Non c'è un tasto o interruttore che toglie la corrente alla macchina?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "disconnessione",
+    "sezionatore",
+    "disconnecting",
+    "DOOR LOCK",
+    "distacco"
+   ]
+  ],
+  "pages": [
+   49
+  ],
+  "must_not": [
+   "non specifica",
+   "non contiene",
+   "non fornisce"
+  ]
+ },
+ {
+  "id": "doc-power-switch-en",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Is there a switch that cuts the power to the machine?",
+  "domains": [
+   "documentation"
+  ],
+  "denied": [],
+  "facts": [
+   [
+    "disconnecting switch",
+    "DOOR LOCK",
+    "disconnect switch"
+   ]
+  ],
+  "pages": [
+   49
+  ],
+  "must_not": [
+   "does not specify",
+   "does not contain",
+   "do not contain"
+  ]
  }
 ]
