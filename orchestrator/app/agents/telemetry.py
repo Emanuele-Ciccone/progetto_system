@@ -5,6 +5,10 @@ from app.access import query_one, query_all
 import re
 from collections import Counter, defaultdict
 from datetime import date, timedelta
+from typing import Literal
+
+from langchain_core.messages import HumanMessage, SystemMessage
+from pydantic import BaseModel
 
 from app.config import TODAY
 
@@ -28,14 +32,62 @@ unresolved alarms are past alarms not closed yet, not the current state.
 For the alarms of a kind or of a part of the machine, look at all the alarm codes of the last 30 days (repeated and
 seen once), not only the unresolved ones.
 
-Machine {machine_id}:
+Machine {machine_id} (serial number {serial}):
 {data}"""
+
+PERIOD_PROMPT = """Today is {weekday} {today}; yesterday was {yesterday}. Which period of time does the question ask about?
+kind:
+- none: no period, or now
+- last_days: the last N days or weeks; write N in days (a week is 7 days)
+- between: from a day to a day, one day, yesterday, a month or a part of it; write first and last, both included
+- since: from a day on; write that day in first
+- after: after a day; write that day in first
+- before: before a day; write that day in last
+- until: up to a day, included; write that day in last
+Dates as YYYY-MM-DD, exactly the days named in the question."""
+
+
+class Period(BaseModel):
+    kind: Literal["none", "last_days", "between", "since", "after", "before", "until"] = "none"
+    days: int | None = None
+    first: str | None = None
+    last: str | None = None
+
+
+def pick_period(llm, question: str, machine_id: str) -> tuple[str, str] | None:
+    """(first day, last day) the question asks about, or None. The LLM only reads the words; dates and sums are done in the
+    code: "how many alarms between July 27 and July 31?" got 11, 12, 16, 17 for 18 (RESULTS.md section 71)."""
+    today, day = date.fromisoformat(TODAY), timedelta(days=1)
+    yesterday = today - day
+    prompt = PERIOD_PROMPT.format(weekday=today.strftime("%A"), today=TODAY, yesterday=yesterday)
+    try:
+        p = llm.with_structured_output(Period).invoke([SystemMessage(prompt), HumanMessage(question)])
+        start, end = date.fromisoformat(first_day_of(machine_id)), yesterday
+        if p.kind == "none":
+            return None
+        if p.kind == "last_days":
+            start = today - day * p.days
+        if p.kind in ("between", "since", "after"):
+            start = date.fromisoformat(p.first) + (day if p.kind == "after" else 0 * day)
+        if p.kind in ("between", "before", "until"):
+            end = date.fromisoformat(p.last) - (day if p.kind == "before" else 0 * day)
+    except (ValueError, TypeError, OverflowError):  # not a date, or not written: answered without it
+        return None
+    return (start.isoformat(), end.isoformat()) if start <= end else None
+
+
+def first_day_of(machine_id: str) -> str:
+    return query_one("SELECT date(MIN(timestamp)) FROM TelemetrySnapshots WHERE machineId = ?", machine_id)[0]
+
 
 def context(state) -> tuple[str, list]:
     """Telemetry part of the prompt: rules + data of the machine in the state."""
     machine_id = state["machine_id"]
-    data = "\n\n".join([status_section(machine_id), alarms_section(machine_id), tickets_section(machine_id)])
-    return PROMPT.format(today=TODAY, machine_id=machine_id, data=data), []  # no manual page to offer as source
+    # the total of the period last, next to the question: among the alarms it was ignored ("last three weeks not available")
+    data = "\n\n".join([status_section(machine_id), alarms_section(machine_id), tickets_section(machine_id),
+                        period_line(machine_id, state.get("period"))]).rstrip()
+    serial = query_one("SELECT serialNumber FROM Machines WHERE machineId = ?", machine_id)[0]
+    return PROMPT.format(today=TODAY, machine_id=machine_id, serial=serial, data=data), []  # no manual page to offer as source
 
 
 def status_section(machine_id: str) -> str:
@@ -115,6 +167,22 @@ def alarms_section(machine_id: str) -> str:
     last = query_one("SELECT alarmId, timestamp, alarmCode, severity, alarmStatus FROM Alarms "
                      "WHERE machineId = ? ORDER BY timestamp DESC LIMIT 1", machine_id)
     lines.append("Most recent alarm: {} {} {} ({}, {}).".format(*last))
+    # "how many alarms in July?" got the 30-day total: resolved alarms had no date (RESULTS.md section 70).
+    # with the ids: without them the answer made ids out of the codes ("ALM-0034_CAPS_STORAGE_TANK_OVERLOAD")
+    first_day = first_day_of(machine_id)
+    today = date.fromisoformat(TODAY)
+    yesterday, week = (today - timedelta(days=1)).isoformat(), (today - timedelta(days=7)).isoformat()
+    by_day = defaultdict(list)
+    for day, alarm in query_all("SELECT date(timestamp), alarmId || ' ' || alarmCode || ' ' || alarmStatus FROM Alarms "
+                                "WHERE machineId = ? ORDER BY timestamp", machine_id):
+        by_day[day].append(alarm)
+    per_month = {first_day[:7]: 0, TODAY[:7]: 0}
+    for day, alarms in by_day.items():
+        per_month[day[:7]] = per_month.get(day[:7], 0) + len(alarms)
+    lines.append(f"Alarms per month (data from {first_day}): " + "; ".join(f"{m}: {n}" for m, n in per_month.items())
+                 + f". Last 7 days ({week} to {yesterday}): {sum(len(c) for d, c in by_day.items() if d >= week)}.")
+    by_day[yesterday]  # yesterday always listed, even with no alarm
+    most = max(len(alarms) for alarms in by_day.values())
     # repeated and one-off codes on separate lines: a single "top 5" list mixed 4x and 1x codes and the LLM
     # called one-off alarms "repeated". HAVING filters the groups after GROUP BY.
     # ", 1": ties ordered by code, so the text is always the same (tests)
@@ -167,7 +235,31 @@ def alarms_section(machine_id: str) -> str:
             for sev, n in severities.items()) + ".")
     else:
         lines.append("Unresolved alarms: none.")
+    # last: before the unresolved lines "how many AL024 are unresolved?" got 2 for 1
+    # one line per day: in a single line "from 1 to 3 August?" got none for 3. The status at every alarm: without it
+    # "which of 13 July are still open?" got one of 7 July; with "2 not resolved" per day all 5 became unresolved
+    lines.append(f"Alarms per day, resolved or not (any other day since {first_day}: 0):")
+    lines += [f"- {d}{' (yesterday)' if d == yesterday else ''}: {len(alarms)}" + (f" ({', '.join(alarms)})" if alarms else "")
+              for d, alarms in sorted(by_day.items())]
+    lines.append(f"The most alarms in one day: {most} on "
+                 + ", ".join(d for d, alarms in sorted(by_day.items()) if len(alarms) == most) + ".")
     return "\n".join(lines)
+
+
+def period_line(machine_id: str, period: tuple[str, str] | None) -> str:
+    """Alarms of the days the question asks about (pick_period), summed."""
+    first_day, yesterday = first_day_of(machine_id), (date.fromisoformat(TODAY) - timedelta(days=1)).isoformat()
+    # one day: its line already has the count and the list ("che allarmi il 3 agosto?" got only the number)
+    if not period or period[0] == period[1]:
+        return ""
+    # only the days that have data: a period outside them (June, today) is not "0 alarms", nothing is known about it
+    if (start := max(period[0], first_day)) > (end := min(period[1], yesterday)):
+        return ""
+    total = query_one("SELECT COUNT(*) FROM Alarms WHERE machineId = ? AND date(timestamp) BETWEEN ? AND ?", machine_id, start, end)[0]
+    days = (date.fromisoformat(end) - date.fromisoformat(start)).days + 1
+    # "the first two weeks of July?" got "no data": said that the part with data is the answer
+    note = f" The days before {first_day} have no data: give this total and say it starts on {first_day}." if period[0] < first_day else ""
+    return f"Total of the period asked, {start} to {end} ({days} days): {total} alarms.{note}"
 
 
 def tickets_section(machine_id: str) -> str:

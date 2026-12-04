@@ -8,7 +8,8 @@ from app.access import query_all, query_one
 
 PROMPT = """You are a commercial assistant for a customer of AROL capping machines. Today is {today}.
 The user is looking at machine {machine_id} (delivered {delivery}). The quotes and orders below cover
-all machines of their company: each quote item says which machine it is for.
+all machines of their company, {company}: each quote item says which machine it is for.
+If the question asks about other companies, or about all the customers, say that you cannot access their data.
 Reply in the same language as the user's question: English question -> English answer, Italian question -> Italian answer.
 Answer ONLY from the data below. If it does not contain the answer, say so.
 Prices are net: the discount is already applied, never apply it again.
@@ -29,7 +30,8 @@ def context(state) -> tuple[str, list]:
     machine_id = state["machine_id"]
     delivery = query_one("SELECT deliveryDate FROM Machines WHERE machineId = ?", machine_id)[0]
     data = "\n\n".join([quotes_section(company_id), quote_lines_section(company_id), orders_section(company_id)])
-    return PROMPT.format(today=TODAY, machine_id=machine_id, delivery=delivery, data=data), []  # no manual page to offer as source
+    company = "{} ({})".format(*query_one("SELECT companyName, companyId FROM Companies WHERE companyId = ?", company_id))
+    return PROMPT.format(today=TODAY, machine_id=machine_id, delivery=delivery, company=company, data=data), []  # no manual page to offer as source
 
 
 def quotes_section(company_id: str) -> str:

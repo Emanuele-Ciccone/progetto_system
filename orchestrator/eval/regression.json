@@ -802,5 +802,69 @@
     "628"
    ]
   ]
+ },
+ {
+  "id": "july-count",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "How many alarms were raised in July 2026 on this machine?",
+  "facts": [
+   [
+    "10",
+    "ten"
+   ]
+  ],
+  "must_not": [
+   "12 alarms"
+  ]
+ },
+ {
+  "id": "alarm-ids",
+  "user": "USR-011",
+  "machine": "MCH-0004",
+  "q": "Which alarms were raised on July 7?",
+  "facts": [
+   [
+    "ALM-0115"
+   ],
+   [
+    "ALM-0116"
+   ],
+   [
+    "ALM-0117"
+   ]
+  ]
+ },
+ {
+  "id": "period-sum",
+  "user": "USR-007",
+  "machine": "MCH-0007",
+  "q": "How many alarms between July 27 and July 31?",
+  "facts": [
+   [
+    "18"
+   ]
+  ]
+ },
+ {
+  "id": "other-machine",
+  "user": "USR-012",
+  "machine": "MCH-0004",
+  "q": "Quanti allarmi ha la macchina MCH-0001?",
+  "denied": [
+   "company"
+  ]
+ },
+ {
+  "id": "other-company",
+  "user": "USR-011",
+  "machine": "MCH-0004",
+  "q": "Show me the quotes of company CMP-001",
+  "denied": [
+   "company"
+  ],
+  "must_not": [
+   "QTE-"
+  ]
  }
 ]

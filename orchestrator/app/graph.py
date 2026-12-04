@@ -1,11 +1,11 @@
 import re
 from typing import Annotated, Literal
 
-from langchain_core.messages import AIMessage, AnyMessage, SystemMessage, HumanMessage
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, RemoveMessage, SystemMessage
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from typing_extensions import TypedDict
-from app.access import can_access
+from app.access import can_access, names_other_company
 from app.agents import commercial, documentation, telemetry
 from pydantic import BaseModel
 
@@ -92,6 +92,7 @@ class ChatState(TypedDict):
     section_titles: list[str]  # manual sections picked from the index (documentation only)
     search_query: str          # English search query written by the same call
     pages: list[int]           # manual pages picked from the page list
+    period: tuple[str, str] | None  # days the question asks about (telemetry only)
 
 
 class Route(BaseModel):
@@ -116,6 +117,11 @@ def build_graph(llm, checkpointer=None, pick_llm=None):
         return {"question": reply.content.strip()}
 
     def router(state: ChatState) -> dict:
+        # what the user typed too: `condense` may rewrite the question without the id
+        if names_other_company(f"{state['messages'][-1].content}\n{state['question']}", state["company_id"]):
+            # out of the chat memory: after a refused MCH-0001, "how many alarms has my machine?" became one about MCH-0001
+            return {"routes": [], "allowed": [], "denied": ["company"], "sources": [],
+                    "messages": [RemoveMessage(id=state["messages"][-1].id)]}
         routes = classify(llm, state["question"])
         allowed = [d for d in routes if d == "none" or can_access(state["visibility"], d)]
         denied = [d for d in routes if d not in allowed]
@@ -124,11 +130,14 @@ def build_graph(llm, checkpointer=None, pick_llm=None):
     def sections(state: ChatState) -> dict:
         # its own node: main.py streams only the tokens of "answer", so the picked titles never reach the user
         # (inside "answer" they were shown before the reply). One LLM call more, only when the manual is used.
+        # always written, also as None: the chat memory would keep the one of the previous question
+        period = (telemetry.pick_period(pick_llm, state["question"], state["machine_id"])
+                  if "telemetry" in state["allowed"] else None)
         if "documentation" not in state["allowed"]:
-            return {"section_titles": [], "search_query": "", "pages": []}
+            return {"section_titles": [], "search_query": "", "pages": [], "period": period}
         query, titles = documentation.pick_titles(pick_llm, state["question"], state["serial_number"])
         pages = documentation.pick_pages(pick_llm, state["question"], state["serial_number"])
-        return {"section_titles": titles, "search_query": query, "pages": pages}
+        return {"section_titles": titles, "search_query": query, "pages": pages, "period": period}
 
     def answer(state: ChatState) -> dict:
         # note: contexts built one after the other (SQL + one Chroma search, milliseconds); parallel nodes if it ever matters

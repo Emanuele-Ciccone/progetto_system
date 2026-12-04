@@ -39,6 +39,9 @@ UNAVAILABLE = {
 }
 
 
+OTHER_COMPANY = "You can only access the machines, data and documents of your own company."
+
+
 class ChatRequest(BaseModel):
     user_id: str
     session_id: str
@@ -78,7 +81,9 @@ async def chat(check: Annotated[dict, Depends(checked)]) -> AsyncIterable[Server
                     if node == "router":
                         # one event per domain: refused ones first, then the ones that will answer
                         for domain in update["denied"]:
-                            yield event("denied", domain=domain, message=f"Your profile ({check["visibility"]}) cannot access {domain} data.")
+                            message = (OTHER_COMPANY if domain == "company"
+                                       else f"Your profile ({check["visibility"]}) cannot access {domain} data.")
+                            yield event("denied", domain=domain, message=message)
                         for domain in update["allowed"]:
                             if domain != "none":  # off-topic reply: no data source, no agent event (API contract unchanged)
                                 yield event("agent", name=domain)

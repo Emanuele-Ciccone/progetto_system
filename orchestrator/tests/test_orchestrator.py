@@ -11,6 +11,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 import app.main
 from app import ingest
+from app.access import names_other_company
 from app.agents import commercial, documentation, telemetry
 from app.graph import build_graph, classify
 
@@ -151,6 +152,43 @@ def test_other_company_always_403(monkeypatch, visibility, domain):
 def test_company_without_machines_403(monkeypatch, user_id, machine_id):
     # CMP-005 has users (full, commercial) but owns no machine (data dictionary E4)
     assert call_chat(monkeypatch, {**BODY, "user_id": user_id, "machine_id": machine_id})[0] == 403
+
+
+@pytest.mark.parametrize("text, refused", [
+    # another company: machine, serial, company, quote, order, alarm, ticket, user; as a user may type them
+    ("alarms of MCH-0001?", True), ("allarmi della mch 1", True), ("manual of A2055", True), ("is 15610 running?", True),
+    ("quotes of CMP-001", True), ("preventivi di valgrande bevande", True), ("QTE-2025-0001?", True), ("qte 2025-1", True),
+    ("ORD-2026-0007", True), ("ALM-0228", True), ("TCK-0063?", True), ("who is USR-001", True),
+    ("compare MCH-0004 with MCH-0007", True),
+    # own company (CMP-003), and things that only look like an id
+    ("alarms of MCH-0004 and MCH-0005?", False), ("serial 17478", False), ("CMP-003", False), ("farmaceutica del ebro", False),
+    ("QTE-2026-0012", False), ("ALM-0124", False), ("AL024", False), ("MCH-9999", False), ("in 2025 1 order", False), ("", False)])
+def test_names_other_company(text, refused):
+    assert names_other_company(text, "CMP-003") is refused
+
+
+def test_other_company_named_in_the_question_is_refused(monkeypatch):
+    # "How many alarms has MCH-0001?" got "no data"; the assignment wants an explicit refusal (RESULTS.md section 72)
+    llm = RecordingLLM(responses=["telemetry"])
+    llm.calls.clear()
+    status, data = call_chat(monkeypatch, {**BODY, "message": "How many alarms has MCH-0001?"}, llm=llm)
+    assert status == 200
+    assert [d["type"] for d in data] == ["denied", "done"]
+    assert data[0]["domain"] == "company" and "your own company" in data[0]["message"]
+    assert llm.calls == []  # refused in the code, nothing reaches the LLM
+
+
+def test_refused_question_does_not_stay_in_the_chat_memory():
+    # it made the next question, on the user's own machine, refused too
+    llm = RecordingLLM(responses=["telemetry"])
+    llm.calls.clear()
+    graph = build_graph(llm, checkpointer=InMemorySaver())
+    cfg = {"configurable": {"thread_id": "refused"}}
+    base = {"machine_id": "MCH-0004", "company_id": "CMP-003", "visibility": "technician", "serial_number": "17478"}
+    assert graph.invoke({**base, "messages": [HumanMessage("How many alarms has MCH-0001?")]}, cfg)["denied"] == ["company"]
+    out = graph.invoke({**base, "messages": [HumanMessage("And how many alarms has my machine?")]}, cfg)
+    assert out["denied"] == [] and out["allowed"] == ["telemetry"]
+    assert "MCH-0001" not in str(llm.calls)
 
 
 def test_memory_not_shared_between_users(monkeypatch):
@@ -460,8 +498,51 @@ def test_health_notes_show_overhaul_flag():
 def test_unresolved_alarms_only():
     s = telemetry.alarms_section("MCH-0004")
     assert s.startswith("Alarms (last 30 days): 12 -")
-    assert "ALM-0124" in s and "ALM-0126" in s  # the two Open alarms
-    assert "ALM-0115" not in s  # Resolved: must not be listed as unresolved
+    unresolved = "\n".join(line for line in s.splitlines() if line.startswith("Unresolved"))
+    assert "ALM-0124" in unresolved and "ALM-0126" in unresolved  # the two Open alarms
+    assert "ALM-0115" not in unresolved  # Resolved: must not be listed as unresolved
+
+
+def test_alarms_per_month_and_per_day():
+    # "How many alarms in July?" got 12 (the 30-day total) and 2 ids: resolved alarms had no date (RESULTS.md section 70)
+    s = telemetry.alarms_section("MCH-0004")
+    assert "Alarms per month (data from 2026-07-06): 2026-07: 10; 2026-08: 2. Last 7 days (2026-07-29 to 2026-08-04): 2." in s
+    assert "- 2026-07-07: 3 (ALM-0115 AL066_ENTRANCE_TUNNEL_OPEN Resolved, ALM-0116 " in s
+    assert "AL020_HEIGHT_MAXIMUM_LIMIT_REACHED Open)" in s and "- 2026-08-04 (yesterday): 0\n" in s
+    assert "(any other day since 2026-07-06: 0)" in s
+    # no alarm in August is said, not left out
+    assert "2026-07: 9; 2026-08: 0." in telemetry.alarms_section("MCH-0005")
+    assert "The most alarms in one day: 7 on 2026-07-31." in telemetry.alarms_section("MCH-0007")
+
+
+def test_alarms_of_the_period_of_the_question():
+    # "How many alarms between July 27 and July 31?" got 11, 12, 16, 17: the LLM cannot sum the days (section 71)
+    assert telemetry.period_line("MCH-0007", ("2026-07-27", "2026-07-31")) == "Total of the period asked, 2026-07-27 to 2026-07-31 (5 days): 18 alarms."
+    # clipped to the data; a period outside it is unknown, not 0
+    assert "2026-07-06 to 2026-07-14 (9 days): 16 alarms. The days before 2026-07-06 have no data" in telemetry.period_line("MCH-0007", ("2026-07-01", "2026-07-14"))
+    assert telemetry.period_line("MCH-0004", ("2026-06-01", "2026-06-30")) == ""
+    assert telemetry.period_line("MCH-0004", ("2026-08-05", "2026-08-06")) == ""  # today: no data yet
+    assert telemetry.period_line("MCH-0001", ("2026-08-03", "2026-08-03")) == ""  # one day: already in the list
+    assert telemetry.period_line("MCH-0004", None) == ""
+    prompt, _ = telemetry.context({"machine_id": "MCH-0007", "period": ("2026-07-27", "2026-07-31")})
+    assert prompt.endswith("18 alarms.")  # last, next to the question
+
+
+@pytest.mark.parametrize("kind, days, first, last, expected", [
+    ("between", None, "2026-07-27", "2026-07-31", ("2026-07-27", "2026-07-31")),
+    ("last_days", 14, None, None, ("2026-07-22", "2026-08-04")),
+    ("since", None, "2026-07-20", None, ("2026-07-20", "2026-08-04")),
+    ("after", None, "2026-07-20", None, ("2026-07-21", "2026-08-04")),
+    ("before", None, None, "2026-07-20", ("2026-07-06", "2026-07-19")),
+    ("until", None, None, "2026-07-20", ("2026-07-06", "2026-07-20")),
+    ("none", None, "2026-07-20", "2026-07-21", None),
+    # what the LLM may write wrong: no number, no date, words, reversed, absurd -> no period
+    ("last_days", None, None, None, None), ("between", None, "2026-07-20", None, None), ("since", None, "July 20", None, None),
+    ("between", None, "2026-07-31", "2026-07-27", None), ("last_days", 10**9, None, None, None), ("last_days", 0, None, None, None)])
+def test_pick_period(kind, days, first, last, expected):
+    llm = SimpleNamespace(with_structured_output=lambda schema: SimpleNamespace(
+        invoke=lambda m: schema(kind=kind, days=days, first=first, last=last)))
+    assert telemetry.pick_period(llm, "q", "MCH-0007") == expected
 
 
 def test_repeated_alarms_are_only_codes_seen_twice_or_more():
