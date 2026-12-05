@@ -12,7 +12,7 @@ from typing import Annotated
 from app.access import get_machine, get_user
 from app.agents.documentation import language
 from app.config import get_llm, get_pick_llm, MEMORY_DB
-from app.graph import ID_TAIL, build_graph, fix_ids
+from app.graph import ID_TAIL, OPEN_BRACKET, build_graph, fix_citations, fix_ids
 
 from contextlib import asynccontextmanager
 
@@ -73,6 +73,7 @@ async def chat(check: Annotated[dict, Depends(checked)]) -> AsyncIterable[Server
     req=check["req"]
     config = {"configurable": {"thread_id": f"{req.user_id}:{req.session_id}:{req.machine_id}"}}
     inputs = {"messages": [HumanMessage(req.message)], "machine_id": req.machine_id, "company_id" : check["company_id"], "visibility": check["visibility"], "serial_number": check["serial_number"]}
+    citable = None
     pending = ""  # answer text not sent yet: its end may still become an id to fix (graph.fix_ids)
     try:
         async for mode, chunk in graph.astream(inputs, config, stream_mode=["updates", "messages"]):
@@ -95,13 +96,14 @@ async def chat(check: Annotated[dict, Depends(checked)]) -> AsyncIterable[Server
                 # only the answer node talks to the user (condense and router stay silent)
                 if meta.get("langgraph_node") == "answer" and token.content:
                     pending += token.content
-                    tail = ID_TAIL.search(pending)
-                    cut = tail.start() if tail else len(pending)
+                    tails = [t.start() for t in (ID_TAIL.search(pending), OPEN_BRACKET.search(pending)) if t]
+                    cut = min(tails, default=len(pending))
+                    citable = meta.get("citable")  # set by the answer node: the manual pages the LLM was given
                     if cut:
-                        yield event("token", text=fix_ids(pending[:cut]))
+                        yield event("token", text=fix_citations(fix_ids(pending[:cut]), citable))
                         pending = pending[cut:]
         if pending:
-            yield event("token", text=fix_ids(pending))
+            yield event("token", text=fix_citations(fix_ids(pending), citable))
     except Exception:
         # the stream has already started (status 200), so the error is told as text: with Ollama off the user saw nothing at all
         logging.exception("chat failed")

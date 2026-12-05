@@ -247,19 +247,35 @@ def alarms_section(machine_id: str) -> str:
 
 
 def period_line(machine_id: str, period: tuple[str, str] | None) -> str:
-    """Alarms of the days the question asks about (pick_period), summed."""
+    """Alarms and tickets of the days the question asks about (pick_period): total, unresolved, by severity."""
     first_day, yesterday = first_day_of(machine_id), (date.fromisoformat(TODAY) - timedelta(days=1)).isoformat()
-    # one day: its line already has the count and the list ("che allarmi il 3 agosto?" got only the number)
-    if not period or period[0] == period[1]:
+    if not period:
         return ""
     # only the days that have data: a period outside them (June, today) is not "0 alarms", nothing is known about it
     if (start := max(period[0], first_day)) > (end := min(period[1], yesterday)):
         return ""
-    total = query_one("SELECT COUNT(*) FROM Alarms WHERE machineId = ? AND date(timestamp) BETWEEN ? AND ?", machine_id, start, end)[0]
+    alarms = query_all("SELECT alarmId, severity, alarmStatus FROM Alarms WHERE machineId = ? AND date(timestamp) BETWEEN ? AND ? "
+                       "ORDER BY timestamp", machine_id, start, end)
     days = (date.fromisoformat(end) - date.fromisoformat(start)).days + 1
     # "the first two weeks of July?" got "no data": said that the part with data is the answer
     note = f" The days before {first_day} have no data: give this total and say it starts on {first_day}." if period[0] < first_day else ""
-    return f"Total of the period asked, {start} to {end} ({days} days): {total} alarms.{note}"
+    # "how many alarms before July 20?" (from the first day of data) got "no data" with the details line above (section 76)
+    note = note or (f" The data starts on {first_day}: this is the answer." if start == first_day else "")
+    # those of the period only: "which of yesterday's are still open?" got all the 11 unresolved ones, "which of July's
+    # were critical or high?" missed the resolved High ones (RESULTS.md section 76)
+    open_ = [f"{a} ({st})" for a, _, st in alarms if st != "Resolved"]
+    by_sev = {sev: [a for a, s, _ in alarms if s == sev] for sev in ("Critical", "High", "Medium", "Low")}
+    tickets = query_all("SELECT ticketId, ticketStatus FROM MaintenanceTickets WHERE machineId = ? AND createdDate BETWEEN ? AND ? "
+                        "ORDER BY createdDate, ticketId", machine_id, start, end)
+    # the details on their own line, the total last: in one long line "how many alarms before July 20?" got "no data"
+    details = (f"Alarms and tickets of the period asked, {start} to {end}: "
+               + (f"not resolved: {', '.join(open_) or 'none'}; by severity: "
+                  + "; ".join(f"{sev}: {', '.join(ids)}" for sev, ids in by_sev.items() if ids) + "; " if alarms else "")
+               + f"tickets opened in these days: {', '.join(f'{t} ({st})' for t, st in tickets) or 'none'}.")
+    # a period starting before the data: with the details and no word on it, "the first ten days of July?" got "no data"
+    if period[0] < first_day:
+        details = f"The data starts on {first_day}; there is no data for the days before. " + details
+    return details + f"\nTotal of the period asked, {start} to {end} ({days} day{'s' if days > 1 else ''}): {len(alarms)} alarms.{note}"
 
 
 def tickets_section(machine_id: str) -> str:

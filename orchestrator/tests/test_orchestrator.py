@@ -191,6 +191,19 @@ def test_refused_question_does_not_stay_in_the_chat_memory():
     assert "MCH-0001" not in str(llm.calls)
 
 
+@pytest.mark.parametrize("question, router_answer, expected", [
+    ("Come risolvo gli allarmi ALM-0124 e ALM-0126?", "documentation", ["documentation", "telemetry"]),
+    ("Chi segue il ticket TCK-0032?", "none", ["telemetry"]),
+    ("Quando arriva ORD-2026-0008?", "telemetry", ["telemetry", "commercial"]),
+    ("Cosa significa AL019?", "documentation", ["documentation"])])  # an alarm code, not an alarm id
+def test_ids_bring_their_data_source(question, router_answer, expected):
+    # the manual has no alarm ids: "come risolvo ALM-0124 e ALM-0126?" got "no information" (RESULTS.md section 75)
+    graph = build_graph(FakeLLM(responses=[router_answer, "ok"]), checkpointer=InMemorySaver())
+    base = {"machine_id": "MCH-0004", "company_id": "CMP-003", "visibility": "full", "serial_number": "17478"}
+    out = graph.invoke({**base, "messages": [HumanMessage(question)]}, {"configurable": {"thread_id": question}})
+    assert out["routes"] == expected
+
+
 def test_memory_not_shared_between_users(monkeypatch):
     # same session_id reused by another user (shared tablet, gateway bug): memories must stay apart
     graph = build_graph(FakeLLM(responses=["documentation"]), checkpointer=InMemorySaver())
@@ -271,6 +284,25 @@ def test_two_pages_in_one_citation(monkeypatch):
     answer = "Cleaning intervals and washing [17478_manual_EN.pdf p.86, 87]."
     status, data = call_chat(monkeypatch, BODY, router_answer="documentation", answer=answer, docs=[chunk(86), chunk(87), chunk(88)])
     assert sources(data) == [("17478_manual_EN.pdf", 86), ("17478_manual_EN.pdf", 87)]
+
+
+def test_citation_of_a_page_not_given_is_fixed():
+    # "p.192" for the maintenance intervals of p.194: a page the LLM never read (RESULTS.md section 77)
+    from app.graph import fix_citations
+    citable = {"doc": "17478_manual_EN.pdf", "pages": [193, 194], "offset": 11}
+    assert fix_citations("120 ore [17478_manual_EN.pdf p.192].", citable) == "120 ore."
+    assert fix_citations("Intervals [17478_manual_EN.pdf p.183] and [17478_manual_EN.pdf p.194, 192].", citable) \
+        == "Intervals [17478_manual_EN.pdf p.194] and [17478_manual_EN.pdf p.194]."  # printed 183 = PDF 194
+    assert fix_citations("Table [manual.pdf p.193].", citable) == "Table [17478_manual_EN.pdf p.193]."
+    assert fix_citations("No manual [17478_manual_EN.pdf p.192].", None) == "No manual [17478_manual_EN.pdf p.192]."
+    assert fix_citations("Ok [17478_manual_EN.pdf p.193, 194].", citable) == "Ok [17478_manual_EN.pdf p.193, 194]."
+
+
+def test_streamed_citation_of_a_page_not_given_is_removed(monkeypatch):
+    answer = "Check the air supply [17478_manual_EN.pdf p.86] and the valve [17478_manual_EN.pdf p.99]."
+    status, data = call_chat(monkeypatch, BODY, router_answer="documentation", answer=answer, docs=[chunk(86), chunk(87)])
+    assert "".join(d["text"] for d in data if d["type"] == "token") == "Check the air supply [17478_manual_EN.pdf p.86] and the valve."
+    assert sources(data) == [("17478_manual_EN.pdf", 86)]
 
 
 # --- alarm codes: exact row of THIS machine's manual (docs/TODO.md 4d) ---
@@ -517,15 +549,19 @@ def test_alarms_per_month_and_per_day():
 
 def test_alarms_of_the_period_of_the_question():
     # "How many alarms between July 27 and July 31?" got 11, 12, 16, 17: the LLM cannot sum the days (section 71)
-    assert telemetry.period_line("MCH-0007", ("2026-07-27", "2026-07-31")) == "Total of the period asked, 2026-07-27 to 2026-07-31 (5 days): 18 alarms."
+    assert telemetry.period_line("MCH-0007", ("2026-07-27", "2026-07-31")).endswith("\nTotal of the period asked, 2026-07-27 to 2026-07-31 (5 days): 18 alarms.")
+    # only the alarms and tickets of those days (RESULTS.md section 76)
+    day = telemetry.period_line("MCH-0007", ("2026-07-31", "2026-07-31"))
+    assert "not resolved: ALM-0217 (Acknowledged), ALM-0220 (Open);" in day and "ALM-0177" not in day
+    assert "Critical: ALM-0220;" in day and "tickets opened in these days: TCK-0057 (In progress)." in day
+    assert "not resolved: none; by severity:" in telemetry.period_line("MCH-0004", ("2026-07-07", "2026-07-08"))
     # clipped to the data; a period outside it is unknown, not 0
     assert "2026-07-06 to 2026-07-14 (9 days): 16 alarms. The days before 2026-07-06 have no data" in telemetry.period_line("MCH-0007", ("2026-07-01", "2026-07-14"))
     assert telemetry.period_line("MCH-0004", ("2026-06-01", "2026-06-30")) == ""
     assert telemetry.period_line("MCH-0004", ("2026-08-05", "2026-08-06")) == ""  # today: no data yet
-    assert telemetry.period_line("MCH-0001", ("2026-08-03", "2026-08-03")) == ""  # one day: already in the list
     assert telemetry.period_line("MCH-0004", None) == ""
     prompt, _ = telemetry.context({"machine_id": "MCH-0007", "period": ("2026-07-27", "2026-07-31")})
-    assert prompt.endswith("18 alarms.")  # last, next to the question
+    assert prompt.rstrip().endswith(".") and prompt.rindex("Total of the period asked") > prompt.rindex("Maintenance tickets")  # last
 
 
 @pytest.mark.parametrize("kind, days, first, last, expected", [
@@ -1044,6 +1080,26 @@ def test_ids_missing_a_leading_zero_are_fixed():
     from app.graph import fix_ids
     assert fix_ids("da QTE-2026-012 rev 1, ORD-2026-8 e ALM-124, TCK-32.") == "da QTE-2026-0012 rev 1, ORD-2026-0008 e ALM-0124, TCK-0032."
     assert fix_ids("QTE-2026-0012 rev 1, 2026-08-12, 120 hours") == "QTE-2026-0012 rev 1, 2026-08-12, 120 hours"
+
+
+def test_data_written_as_a_source_is_removed():
+    # "[Tickets still open ...: 1 - TCK-0032 ...]" looked like a citation of the manual (RESULTS.md section 74)
+    from app.graph import fix_ids
+    assert fix_ids("Ticket TCK-0032 in progress [Tickets still open (not Closed or Resolved): 1 - TCK-0032 (In progress)].") \
+        == "Ticket TCK-0032 in progress."
+    assert fix_ids("Net total 8597.50 EUR [QTE-2025-0006 rev 2].") == "Net total 8597.50 EUR (QTE-2025-0006 rev 2)."
+    assert fix_ids("AL019 4 times [ALM-0124, ALM-0120, ALM-0122].") == "AL019 4 times (ALM-0124, ALM-0120, ALM-0122)."
+    assert fix_ids("Open alarms [platform data].") == "Open alarms."
+    kept = ["Close the door [17478_manual_EN.pdf p.83].", "See [17478_manual_EN.pdf p.140, 141].", "Cited [manual.pdf p.83].", "Written badly [17478_manual_EN_p.86].",
+            "Pressure [bar] 2,5 and oil 0.30 [l].", "Alarm [ALM-0124].", "[17478_manual_EN.pdf p.83] and [A2055_manual_EN.pdf p.52]"]
+    assert [fix_ids(k) for k in kept] == kept
+
+
+def test_streamed_answer_drops_a_data_reference_split_across_tokens(monkeypatch):
+    reply = "Ticket TCK-0032 [Tickets still open: 1 - TCK-0032] in progress [17478_manual_EN.pdf p.83]."
+    llm = RecordingLLM(responses=["commercial", reply])  # commercial: one LLM call less than telemetry (no period)
+    _, data = call_chat(monkeypatch, {**BODY, "user_id": "USR-011"}, llm=llm)
+    assert "".join(d["text"] for d in data if d["type"] == "token") == "Ticket TCK-0032 in progress [17478_manual_EN.pdf p.83]."
 
 
 def test_streamed_answer_fixes_an_id_split_across_tokens(monkeypatch):

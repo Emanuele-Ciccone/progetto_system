@@ -45,6 +45,11 @@ The machine's technical data (weight, installed power, direction of rotation, ma
 The warranty, and who may use the machine or in what condition (training, age, alcohol, medicines): documentation."""
 
 CONDENSE_PROMPT = """Rewrite the LAST user message as a standalone question that can be understood without the conversation.
+If the last message can already be understood on its own, reply with it unchanged.
+"The machine" is the machine the user is looking at: keep "the machine", never replace it with a company name.
+When the message refers to items of the previous question ("these", "of them"), keep the limits of that question.
+For example, after "Which alarms did the machine raise yesterday?", "which of these are still open?" becomes
+"Which of the alarms raised yesterday are still open?".
 Replace words like "it", "that", "this alarm" with what they refer to. Keep alarm codes (e.g. AL062) and the user's language.
 A word like "them" or "li" refers to the whole set the user asked about before (e.g. all the alarms the machine
 has had), not to a part of it that the assistant mentioned (e.g. only the open ones).
@@ -73,7 +78,43 @@ PLAIN_ID = re.compile(r"\b(ALM|TCK)-(\d{1,3})(?!\d)")
 ID_TAIL = re.compile(r"\b(?:Q|QT|QTE|O|OR|ORD|A|AL|ALM|T|TC|TCK)(?:-\d{0,4}(?:-\d{0,4})?)?$")
 
 
+# a line of the data written as a source: "[Tickets still open (not Closed or Resolved): 1 - TCK-0032 ...]", seen in
+# 7 answers of about 900 despite the rule "cite nothing else" (RESULTS.md section 74). Kept: manual pages ("p.83"),
+# and short brackets of the manual tables ("[bar]", "[l]")
+DATA_REF = re.compile(r" ?\[(?![^\]]*(?:\.pdf|manual|\bpp?\.\s*\d))[^\[\]\n]{13,400}\]")
+# a bracket still open at the end of a text: held back while streaming, it may become a DATA_REF
+OPEN_BRACKET = re.compile(r" ?(?:\[[^\]\n]{0,400})?$")  # with the space before it, removed together
+
+
+# only ids ("[QTE-2025-0003 rev 3]", "[ALM-0124, ALM-0120]"): kept, in round brackets, they may be the only mention
+ONLY_IDS = re.compile(r"(?:(?:QTE|ORD|ALM|TCK)-[\d-]+(?: rev \d+)?(?:, )?)+")
+
+
+# a citation of the manual: "[17478_manual_EN.pdf p.194]", "[manual.pdf p.140, 141]"
+CITATION = re.compile(r"( ?)\[([\w.-]*?\.pdf)\s+pp?\.\s*(\d+(?:\s*[,\-–]\s*(?:pp?\.\s*)?\d+)*)\]")
+
+
+def fix_citations(text: str, citable: dict | None) -> str:
+    """Only pages the LLM was given: "p.192" for the intervals of p.194 (3 answers of 422 with citations, RESULTS.md
+    section 77). A printed page number becomes its PDF page; a page not given is removed, and the citation with it if
+    nothing is left. citable: {"doc": file name, "pages": [PDF pages given], "offset": PDF minus printed page or None}."""
+    if not citable:
+        return text
+    def fix(m):
+        pages = []
+        for n in map(int, re.findall(r"\d+", m[3])):
+            if n in citable["pages"]:
+                pages.append(n)
+            elif citable["offset"] and n + citable["offset"] in citable["pages"]:
+                pages.append(n + citable["offset"])
+        pages = list(dict.fromkeys(pages))
+        # the file name of this machine's manual: the LLM also copies the "manual.pdf" of the instructions
+        return f"{m[1]}[{citable['doc']} p.{', '.join(map(str, pages))}]" if pages else ""
+    return CITATION.sub(fix, text)
+
+
 def fix_ids(text: str) -> str:
+    text = DATA_REF.sub(lambda m: f" ({m[0].strip()[1:-1]})" if ONLY_IDS.fullmatch(m[0].strip()[1:-1]) else "", text)
     text = DATED_ID.sub(lambda m: f"{m.group(1)}-{m.group(2)}-{int(m.group(3)):04d}", text)
     return PLAIN_ID.sub(lambda m: f"{m.group(1)}-{int(m.group(2)):04d}", text)
 
@@ -113,6 +154,8 @@ def build_graph(llm, checkpointer=None, pick_llm=None):
         if len(state["messages"]) == 1:          # prima domanda della sessione: niente da risolvere
             return {"question": last}
         history = "\n".join(f"{'User' if m.type == 'human' else 'Assistant'}: {m.content}" for m in state["messages"][-6:])
+        # "unchanged" and "keep the machine": after a quote answer naming the company, "the machine" became "the machine
+        # Farmaceutica del Ebro S.L. (CMP-003)" and the manual was not found (RESULTS.md section 75)
         reply = llm.invoke([SystemMessage(CONDENSE_PROMPT), HumanMessage(history)])
         return {"question": reply.content.strip()}
 
@@ -123,6 +166,11 @@ def build_graph(llm, checkpointer=None, pick_llm=None):
             return {"routes": [], "allowed": [], "denied": ["company"], "sources": [],
                     "messages": [RemoveMessage(id=state["messages"][-1].id)]}
         routes = classify(llm, state["question"])
+        # an alarm / ticket id is only in the telemetry data, a quote / order id only in the commercial data:
+        # "come risolvo gli allarmi ALM-0124 e ALM-0126?" went to the manual alone, which has no ids (RESULTS.md section 75)
+        for pattern, domain in ((r"\b(?:ALM|TCK)-\d", "telemetry"), (r"\b(?:QTE|ORD)-\d", "commercial")):
+            if re.search(pattern, state["question"], re.I) and domain not in routes:
+                routes = [d for d in routes if d != "none"] + [domain]
         allowed = [d for d in routes if d == "none" or can_access(state["visibility"], d)]
         denied = [d for d in routes if d not in allowed]
         return {"routes": routes, "allowed": allowed, "denied": denied, "sources": []}
@@ -157,8 +205,11 @@ def build_graph(llm, checkpointer=None, pick_llm=None):
         lang = documentation.language(state["question"])
         if lang:
             prompt += f"\n\nThe user's question is in {lang}: write the whole answer in {lang}."
-        reply = llm.invoke([SystemMessage(prompt), HumanMessage(state["question"])])
-        reply = AIMessage(content=fix_ids(reply.content), id=reply.id)  # the text kept in the chat memory
+        # the pages that may be cited, also in the metadata of the streamed tokens (main.py fixes them while streaming)
+        citable = ({"doc": docs[0].metadata["doc"], "pages": sorted({d.metadata["page"] for d in docs}),
+                    "offset": documentation.page_offset(state["serial_number"])} if docs else None)
+        reply = llm.invoke([SystemMessage(prompt), HumanMessage(state["question"])], config={"metadata": {"citable": citable}})
+        reply = AIMessage(content=fix_citations(fix_ids(reply.content), citable), id=reply.id)  # the text kept in the chat memory
         return {"messages": [reply], "sources": documentation.cited_sources(docs, reply.content)}
 
     builder = (

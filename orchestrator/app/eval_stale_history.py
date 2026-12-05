@@ -41,6 +41,9 @@ HAD_A = ("La macchina MCH-0004 ha avuto 12 allarmi negli ultimi 30 giorni: AL019
 OPEN_Q = "quali allarmi sono ancora aperti?"
 OPEN_A = ("Gli allarmi ancora aperti sono: ALM-0124 (2026-07-27T08:48) AL019_CAPS_SORTER_UPPER_DOOR_OPEN (Medium, Open); "
           "ALM-0126 (2026-08-03T13:54) AL020_HEIGHT_MAXIMUM_LIMIT_REACHED (Low, Open).")
+QUOTES_Q = "Mostrami gli ultimi preventivi e prezzi"
+QUOTES_A = ("Ecco i preventivi per Farmaceutica del Ebro S.L. (CMP-003): QTE-2026-0012 rev 1 (Approved), 30.500,00 EUR; "
+            "QTE-2025-0004 rev 1 (Approved), 22.100,00 EUR; QTE-2025-0006 rev 2 (Expired), 8.597,50 EUR.")
 STALE_NO_OPEN = "Al momento non ci sono allarmi aperti sulla macchina MCH-0004: tutti gli allarmi risultano risolti."
 
 SCENARIOS = [
@@ -53,6 +56,10 @@ SCENARIOS = [
     # not a stale answer: a correct one that also names the open alarms; "li" must stay ALL the alarms (section 29)
     {"id": "followup-pronoun-li", "history": [HAD_Q, HAD_A], "q": "E come li risolvo?",
      "facts": [["AL074"], ["AL083"], ["AL086"]], "must_not": []},
+    # a clear question after a quote answer naming the company: "the machine" became "the machine Farmaceutica del
+    # Ebro S.L. (CMP-003)" and the manual was not found (section 75)
+    {"id": "clear-after-company-name", "history": [QUOTES_Q, QUOTES_A], "q": "Voglio una lista puntata delle caratteristiche della macchina",
+     "facts": [["288"]], "must_not": ["Farmaceutica", "non sono in grado"]},
 ]
 
 
