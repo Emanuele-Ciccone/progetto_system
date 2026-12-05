@@ -12,9 +12,9 @@ Rules and API: docs/API_CONTRACT.md.
 
 ## Layout
 
-    frontend/        React UI (QR route, PDF viewer, chat)        owner: A
-    gateway/         sessions, users, proxy, QR, manuals          owner: A
-    orchestrator/    agents, routing, access control, SSE API     owner: B
+    frontend/        React UI (QR route, PDF viewer, chat)
+    gateway/         sessions, users, proxy, QR, manuals
+    orchestrator/    agents, routing, access control, SSE API
     scripts/         shared tools (DB build)
     docs/            API contract and shared conventions
     data/            generated files (DB, vector index), not committed
@@ -37,6 +37,21 @@ Rules and API: docs/API_CONTRACT.md.
 
    Rebuild it whenever the dataset changes.
 
+## Dataset format
+
+Input (`Project-Q2-DataBase/`, from the course):
+
+- `AROL_Q2_synthetic_fleet_dataset.xlsx`: one sheet per domain: Companies, Users,
+  MachineModels, Machines, TelemetrySnapshots, Alarms, MaintenanceTickets, Quotes,
+  QuoteRevisions, QuoteLines, Orders, OrderLines.
+- `manuals/<serialNumber>_manual_EN.pdf`: one manual per machine, named after
+  `Machines.serialNumber`.
+
+`scripts/build_db.py` turns the workbook into `data/arol.db` (SQLite): one table per sheet with the
+same table and column names, dates as ISO text, empty cells as NULL.
+Columns, keys, relationships and edge cases of every table: `data/DATA_DICTIONARY.md`.
+Access rules (company, visibility) and the chat API: `docs/API_CONTRACT.md`.
+
 ## Orchestrator: run
 
 Without `app.summarize` the chatbot works but finds fewer pages of the manuals.
@@ -58,3 +73,82 @@ Then:
 Tests:
 
     uv run pytest
+
+## Gateway: run
+
+Needs `data/arol.db` (see Setup) and the orchestrator on port 8001.
+
+    cd gateway
+    uv run --with-requirements requirements.txt uvicorn main:app --reload --port 8000
+
+Chat history and login sessions are kept in `gateway/gateway.db` (created on start, not committed).
+
+Tests (login, company and history checks; need `data/arol.db`):
+
+    uv run --with-requirements requirements.txt --with pytest pytest
+
+## Frontend: run
+
+Requirements: Node.js 20+.
+
+    cd frontend
+    npm install
+    npm run dev        # http://localhost:5173
+
+Vite forwards `/api` to the gateway on `127.0.0.1:8000`, so the browser only talks to port 5173.
+
+Checks:
+
+    npm run lint
+    npm run build
+    npm test
+
+Login: every user in the `Users` table, password `arol2026`.
+The login page has quick buttons for some test accounts (full, technician, commercial,
+company without machines).
+
+## Execution parameters
+
+Ports: orchestrator 8001, gateway 8000, frontend 5173 (Vite, forwards `/api` to 8000).
+Ollama must be running on its default address (`http://localhost:11434`).
+
+Orchestrator (`orchestrator/.env`, template in `orchestrator/.env.example`):
+
+| variable       | default                      | meaning                                          |
+|----------------|------------------------------|--------------------------------------------------|
+| `LLM_MODEL`    | `ollama:gemma4:12b`          | model that routes and writes the answers         |
+| `PICK_MODEL`   | same as `LLM_MODEL`          | model that picks the manual sections             |
+| `EMBED_MODEL`  | `ollama:qwen3-embedding:0.6b`| embedding model for the manual index             |
+| `LLM_NUM_CTX`, `PICK_NUM_CTX`, `EMBED_NUM_CTX` | `16384`, `6144`, `2048` | context size reserved by Ollama |
+| `DATA_DIR`     | `data/`                      | DB, vector index, summaries                      |
+| `DATASET_DIR`  | `Project-Q2-DataBase/`       | AROL workbook and manuals                        |
+
+Gateway (environment variables, all optional):
+
+| variable                | default                  | meaning                                     |
+|-------------------------|--------------------------|---------------------------------------------|
+| `ORCHESTRATOR_URL`      | `http://localhost:8001`  | where `/api/chat` is forwarded              |
+| `FRONTEND_BASE_URL`     | `http://localhost:5173`  | QR code address when the page sends none    |
+| `GATEWAY_TEST_PASSWORD` | `arol2026`               | the one password accepted at login          |
+| `GATEWAY_DB_PATH`       | `gateway/gateway.db`     | login sessions and chat history             |
+
+Frontend: no variables. To move the gateway, change the `/api` proxy target in
+`frontend/vite.config.ts`.
+
+## Demo from a phone
+
+For the demo use the production build instead of the dev server (fewer, smaller files; more
+reliable on phones):
+
+    cd frontend
+    npm run demo       # build + preview on port 5173, /api still forwarded to the gateway
+
+1. Phone and computer on the same Wi-Fi. University networks such as eduroam block connections
+   between devices: there, connect the computer to the phone's personal hotspot.
+2. On the computer open the site with its network address, e.g. `http://192.168.1.3:5173`
+   (`ipconfig getifaddr en0` on macOS), not `localhost`: the machine QR code uses the address
+   the page was opened from.
+3. Open "QR Macchina" and scan it with the phone camera app, then log in on the phone.
+
+The in-app QR scanner needs the camera, which browsers only allow on HTTPS (or `localhost`):
+over plain HTTP from the phone use the camera app instead.

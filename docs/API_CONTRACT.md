@@ -62,7 +62,7 @@ Response: `text/event-stream` (Server-Sent Events). Each event has `event: <type
 | `agent`  | `{"type":"agent","name":"documentation"}`                   | for each agent used: `documentation`, `telemetry`, `commercial` |
 | `token`  | `{"type":"token","text":"..."}`                             | many, answer text in pieces            |
 | `source` | `{"type":"source","doc":"17478_manual_EN.pdf","page":42}`   | 0..n, manual pages used; frontend can jump the PDF viewer to `page` |
-| `denied` | `{"type":"denied","domain":"commercial","message":"..."}`   | request outside the user's visibility; `message` is shown to the user |
+| `denied` | `{"type":"denied","domain":"commercial","message":"..."}`   | part of the request is refused; `message` is shown to the user. `domain`: `telemetry` / `commercial` (outside the user's visibility) or `company` (the question names another company or one of its machines) |
 | `done`   | `{"type":"done"}`                                           | always last                            |
 
 Example:
@@ -86,6 +86,37 @@ Denied example (technician asking for prices):
 ```
 event: denied
 data: {"type":"denied","domain":"commercial","message":"Your profile (technician) cannot access quotes and orders."}
+
+event: done
+data: {"type":"done"}
+```
+
+Partial refusal: `denied` events come first, then `agent`, `token` and `source` for the part
+the user may see. The frontend shows each refusal on its own, not mixed with the answer text.
+Technician asking for the air pressure and the price:
+
+```
+event: denied
+data: {"type":"denied","domain":"commercial","message":"Your profile (technician) cannot access commercial data."}
+
+event: agent
+data: {"type":"agent","name":"documentation"}
+
+event: token
+data: {"type":"token","text":"The minimum sterile air pressure is 6 bar"}
+
+event: source
+data: {"type":"source","doc":"17478_manual_EN.pdf","page":23}
+
+event: done
+data: {"type":"done"}
+```
+
+Another company (`company`): only the refusal, no answer.
+
+```
+event: denied
+data: {"type":"denied","domain":"company","message":"You can only access the machines, data and documents of your own company."}
 
 event: done
 data: {"type":"done"}

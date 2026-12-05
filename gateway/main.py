@@ -4,25 +4,16 @@ import os
 import sqlite3
 import uuid
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Annotated, List, Optional
 
 import httpx
 import qrcode
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
+# Niente CORS: il frontend chiama /api sulla sua stessa origine e Vite lo inoltra qui
 app = FastAPI(title="AROL Industrial Gateway", version="2.0.0")
-# 1. Configurazione CORS (fondamentale per il Frontend in sviluppo su Vite)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 # Percorsi e configurazione URL
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -32,9 +23,10 @@ MANUALS_DIR = BASE_DIR / "Project-Q2-DataBase" / "manuals"
 AROL_DB_PATH = BASE_DIR / "data" / "arol.db"
 TEST_PASSWORD = os.getenv("GATEWAY_TEST_PASSWORD", "arol2026")
 
-# 2. Storage in-memory per sessioni e cronologia chat
-# Cronologia chat in memoria per sessione
-GATEWAY_DB_PATH = Path(__file__).resolve().parent / "gateway.db"
+# Sessioni di login e cronologia chat (SQLite)
+GATEWAY_DB_PATH = Path(
+    os.getenv("GATEWAY_DB_PATH", Path(__file__).resolve().parent / "gateway.db")
+)
 
 
 def get_gateway_db() -> sqlite3.Connection:
@@ -55,15 +47,31 @@ def init_gateway_db() -> None:
                 machine_id TEXT NOT NULL,
                 role TEXT NOT NULL,
                 content TEXT NOT NULL,
-                agent TEXT,
+                agents_json TEXT,
                 sources_json TEXT,
-                is_denied INTEGER DEFAULT 0,
+                denials_json TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
             """
         )
+        # DB creati prima di queste colonne: le aggiunge
+        for column in ("denials_json", "agents_json"):
+            try:
+                conn.execute(f"ALTER TABLE chat_messages ADD COLUMN {column} TEXT")
+            except sqlite3.OperationalError:
+                pass
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_chat_session_user ON chat_messages (session_id, user_id)"
+        )
+        # token rilasciato da /api/login: e' l'unica prova di chi sta facendo la richiesta
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sessions (
+                token TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
         )
         conn.commit()
     finally:
@@ -76,15 +84,15 @@ def save_chat_message(
     machine_id: str,
     role: str,
     content: str,
-    agent: Optional[str] = None,
+    agents: Optional[List[str]] = None,
     sources: Optional[List[dict]] = None,
-    is_denied: bool = False,
+    denials: Optional[List[dict]] = None,
 ) -> None:
     conn = get_gateway_db()
     try:
         conn.execute(
             """
-            INSERT INTO chat_messages (session_id, user_id, machine_id, role, content, agent, sources_json, is_denied)
+            INSERT INTO chat_messages (session_id, user_id, machine_id, role, content, agents_json, sources_json, denials_json)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
@@ -93,9 +101,9 @@ def save_chat_message(
                 machine_id,
                 role,
                 content,
-                agent,
+                json.dumps(agents or []),
                 json.dumps(sources or []),
-                1 if is_denied else 0,
+                json.dumps(denials or []),
             ),
         )
         conn.commit()
@@ -115,7 +123,6 @@ class LoginRequest(BaseModel):
 
 class ChatRequest(BaseModel):
     session_id: Optional[str] = None
-    user_id: str
     machine_id: str
     message: str
 
@@ -165,6 +172,36 @@ def get_authorized_machine(
     return machine
 
 
+# --- Sessione: l'utente viene dal token, mai da un user_id scelto dal client ---
+def bearer_token(authorization: Annotated[Optional[str], Header()] = None) -> str:
+    return (authorization or "").removeprefix("Bearer ").strip()
+
+
+Token = Annotated[str, Depends(bearer_token)]
+
+
+def user_from_token(token: str) -> sqlite3.Row:
+    conn = get_gateway_db()
+    try:
+        row = conn.execute("SELECT user_id FROM sessions WHERE token = ?", (token,)).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        raise HTTPException(status_code=401, detail="Sessione non valida: effettua di nuovo il login.")
+    conn = get_arol_db()
+    try:
+        return get_user_or_404(conn, row["user_id"])
+    finally:
+        conn.close()
+
+
+def current_user(token: Token) -> sqlite3.Row:
+    return user_from_token(token)
+
+
+CurrentUser = Annotated[sqlite3.Row, Depends(current_user)]
+
+
 # --- Endpoint ---
 
 @app.get("/health")
@@ -191,8 +228,16 @@ async def login(req: LoginRequest):
         if not user or req.password != TEST_PASSWORD:
             raise HTTPException(status_code=401, detail="Credenziali non valide.")
 
+        token = str(uuid.uuid4())
+        gw = get_gateway_db()
+        try:
+            gw.execute("INSERT INTO sessions (token, user_id) VALUES (?, ?)", (token, user["userId"]))
+            gw.commit()
+        finally:
+            gw.close()
+
         return {
-            "session_token": str(uuid.uuid4()),
+            "session_token": token,
             "user_id": user["userId"],
             "company_id": user["companyId"],
             "company_name": user["companyName"],
@@ -206,15 +251,25 @@ async def login(req: LoginRequest):
         conn.close()
 
 
+@app.post("/api/logout")
+async def logout(token: Token):
+    conn = get_gateway_db()
+    try:
+        conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+        conn.commit()
+    finally:
+        conn.close()
+    return {"status": "logged_out"}
+
+
 @app.get("/api/machines")
-async def list_user_machines(user_id: str = Query(...)):
+async def list_user_machines(user: CurrentUser):
     """
     Restituisce solo le macchine dell'azienda dell'utente.
     Per CMP-005 (USR-018, USR-019) restituisce lista vuota [] senza errori.
     """
     conn = get_arol_db()
     try:
-        user = get_user_or_404(conn, user_id)
         rows = conn.execute(
             """
             SELECT m.machineId, m.companyId, m.modelId, m.serialNumber,
@@ -237,14 +292,18 @@ async def list_user_machines(user_id: str = Query(...)):
 
 
 @app.get("/api/machines/{machine_id}/manual")
-async def serve_machine_manual(machine_id: str, user_id: str = Query(...)):
+async def serve_machine_manual(
+    machine_id: str, bearer: Token, token: Annotated[Optional[str], Query()] = None
+):
     """
     Serve il PDF del manuale solo se la macchina appartiene all'azienda dell'utente.
     Nessun fallback su altri manuali.
+    Il visualizzatore manda il token nell'header; il link "Apri PDF" (nuova scheda) non puo', quindi
+    accetta anche ?token=.
     """
+    user = user_from_token(bearer or token or "")
     conn = get_arol_db()
     try:
-        user = get_user_or_404(conn, user_id)
         machine = get_authorized_machine(conn, user["companyId"], machine_id)
         serial = str(machine["serialNumber"]).strip()
     finally:
@@ -265,12 +324,48 @@ async def serve_machine_manual(machine_id: str, user_id: str = Query(...)):
     )
 
 
-@app.post("/api/chat")
-async def proxy_chat(req: ChatRequest):
-    """Verifica companyId e inoltra lo stream SSE dall'Orchestrator (porta 8001)."""
+# "oggi" del dataset (docs/API_CONTRACT.md): gli allarmi recenti si contano da qui
+DATASET_TODAY = "2026-08-05"
+
+
+@app.get("/api/machines/{machine_id}/status")
+async def machine_status(machine_id: str, user: CurrentUser):
+    """
+    Stato per la scheda della macchina: ultimo stato di telemetria e allarmi degli ultimi 30 giorni.
+    Solo per chi vede la telemetria (full, technician); agli altri non dice nulla, come l'orchestrator.
+    """
     conn = get_arol_db()
     try:
-        user = get_user_or_404(conn, req.user_id)
+        get_authorized_machine(conn, user["companyId"], machine_id)
+        if user["visibility"] not in ("full", "technician"):
+            return {"visible": False}
+        last = conn.execute(
+            "SELECT operationalStatus, timestamp FROM TelemetrySnapshots WHERE machineId = ? "
+            "ORDER BY timestamp DESC LIMIT 1",
+            (machine_id,),
+        ).fetchone()
+        alarms = conn.execute(
+            "SELECT COUNT(*) AS total, SUM(alarmStatus IN ('Open', 'Acknowledged')) AS open FROM Alarms "
+            "WHERE machineId = ? AND timestamp >= date(?, '-30 days')",
+            (machine_id, DATASET_TODAY),
+        ).fetchone()
+        return {
+            "visible": True,
+            "status": last["operationalStatus"] if last else None,
+            "updated_at": last["timestamp"] if last else None,
+            "alarms_30d": alarms["total"] or 0,
+            "open_alarms": alarms["open"] or 0,
+        }
+    finally:
+        conn.close()
+
+
+@app.post("/api/chat")
+async def proxy_chat(req: ChatRequest, user: CurrentUser):
+    """Verifica companyId e inoltra lo stream SSE dall'Orchestrator (porta 8001)."""
+    user_id = user["userId"]
+    conn = get_arol_db()
+    try:
         get_authorized_machine(conn, user["companyId"], req.machine_id)
     finally:
         conn.close()
@@ -279,7 +374,7 @@ async def proxy_chat(req: ChatRequest):
 
     save_chat_message(
     session_id=session_id,
-    user_id=req.user_id,
+    user_id=user_id,
     machine_id=req.machine_id,
     role="user",
     content=req.message,
@@ -287,16 +382,16 @@ async def proxy_chat(req: ChatRequest):
 
     payload = {
         "session_id": session_id,
-        "user_id": req.user_id,
+        "user_id": user_id,
         "machine_id": req.machine_id,
         "message": req.message,
     }
 
     async def event_generator():
         assistant_text = ""
-        active_agent = None
+        agents = []
         sources = []
-        is_denied = False
+        denials = []  # divieti tenuti fuori dal testo: la risposta permessa puo' arrivare dopo
 
         try:
             async with httpx.AsyncClient(timeout=120.0) as client:
@@ -311,7 +406,7 @@ async def proxy_chat(req: ChatRequest):
                                 event_data = json.loads(line[5:].strip())
                                 ev_type = event_data.get("type")
                                 if ev_type == "agent":
-                                    active_agent = event_data.get("name")
+                                    agents.append(event_data.get("name"))
                                 elif ev_type == "token":
                                     assistant_text += event_data.get("text", "")
                                 elif ev_type == "source":
@@ -322,24 +417,32 @@ async def proxy_chat(req: ChatRequest):
                                         }
                                     )
                                 elif ev_type == "denied":
-                                    is_denied = True
-                                    assistant_text += event_data.get("message", "")
+                                    denials.append(
+                                        {
+                                            "domain": event_data.get("domain"),
+                                            "message": event_data.get("message"),
+                                        }
+                                    )
                             except json.JSONDecodeError:
                                 pass
 
-            if assistant_text:
+            if assistant_text or denials:
                 save_chat_message(
                     session_id=session_id,
-                    user_id=req.user_id,
+                    user_id=user_id,
                     machine_id=req.machine_id,
                     role="assistant",
                     content=assistant_text,
-                    agent=active_agent,
+                    agents=agents,
                     sources=sources,
-                    is_denied=is_denied,
+                    denials=denials,
                 )
         except httpx.RequestError as exc:
             err_msg = f"Impossibile contattare l'Orchestrator ({exc})."
+            yield f'event: token\ndata: {json.dumps({"type": "token", "text": err_msg})}\n\n'
+            yield 'event: done\ndata: {"type":"done"}\n\n'
+        except httpx.HTTPStatusError as exc:
+            err_msg = f"L'Orchestrator ha rifiutato la richiesta (HTTP {exc.response.status_code})."
             yield f'event: token\ndata: {json.dumps({"type": "token", "text": err_msg})}\n\n'
             yield 'event: done\ndata: {"type":"done"}\n\n'
 
@@ -355,17 +458,17 @@ async def proxy_chat(req: ChatRequest):
 
 
 @app.get("/api/history/{session_id}")
-async def get_chat_history(session_id: str, user_id: str = Query(...)):
+async def get_chat_history(session_id: str, user: CurrentUser):
     conn = get_gateway_db()
     try:
         rows = conn.execute(
             """
-            SELECT id, role, content, agent, sources_json, is_denied, created_at
+            SELECT id, role, content, agents_json, sources_json, denials_json, created_at
             FROM chat_messages
             WHERE session_id = ? AND user_id = ?
             ORDER BY id ASC
             """,
-            (session_id, user_id),
+            (session_id, user["userId"]),
         ).fetchall()
 
         history = [
@@ -373,9 +476,9 @@ async def get_chat_history(session_id: str, user_id: str = Query(...)):
                 "id": f"db-{r['id']}",
                 "role": r["role"],
                 "content": r["content"],
-                "agent": r["agent"],
+                "agents": json.loads(r["agents_json"]) if r["agents_json"] else [],
                 "sources": json.loads(r["sources_json"]) if r["sources_json"] else [],
-                "isDenied": bool(r["is_denied"]),
+                "denials": json.loads(r["denials_json"]) if r["denials_json"] else [],
             }
             for r in rows
         ]
@@ -385,12 +488,12 @@ async def get_chat_history(session_id: str, user_id: str = Query(...)):
 
 
 @app.delete("/api/history/{session_id}")
-async def clear_chat_history(session_id: str, user_id: str = Query(...)):
+async def clear_chat_history(session_id: str, user: CurrentUser):
     conn = get_gateway_db()
     try:
         conn.execute(
             "DELETE FROM chat_messages WHERE session_id = ? AND user_id = ?",
-            (session_id, user_id),
+            (session_id, user["userId"]),
         )
         conn.commit()
         return {"status": "deleted", "session_id": session_id}

@@ -1,1 +1,96 @@
 @import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+/* Fondo chiaro e arioso, superfici bianche senza bordi, blu AROL deciso solo dove conta.
+   I componenti usano questi nomi (bg-surface, text-ink-muted, ...), non i codici. */
+@theme {
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
+
+  --color-app: #f6f6f7; /* sfondo della pagina */
+  --color-surface: #ffffff; /* pannelli */
+  --color-subtle: #f1f1f3; /* bolle, pillole, campi */
+  --color-subtle-hover: #e8e8eb;
+  --color-line: rgb(0 0 0 / 0.07); /* separatori sottili */
+  --color-line-strong: rgb(0 0 0 / 0.14);
+  --color-ink: #0a0a0a; /* testo principale */
+  --color-ink-muted: #52525b; /* testo secondario, 7.7:1 sul bianco */
+  --color-ink-subtle: #71717a; /* metadati, 4.8:1 sul bianco */
+
+  --color-brand: #0b4ea2; /* blu AROL */
+  --color-brand-hover: #093f84;
+  --color-brand-soft: #eaf1fb;
+  --color-night: #0d1b2e; /* scheda della macchina */
+  --color-night-ink: #a9bbd3;
+
+  --color-danger: #a11d1d;
+  --color-danger-soft: #fdecec;
+  --color-warn: #92400e;
+  --color-warn-soft: #fef3e2;
+  --color-ok: #15803d;
+  --color-ok-soft: #e7f6ec;
+
+  /* colori fissi per i tre agenti */
+  --color-agent-doc: #0b4ea2;
+  --color-agent-doc-soft: #eaf1fb;
+  --color-agent-tel: #0f766e;
+  --color-agent-tel-soft: #e3f4f1;
+  --color-agent-com: #9a4d06;
+  --color-agent-com-soft: #fcefe0;
+
+  --shadow-float: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 16px rgb(11 78 162 / 0.08);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04), 0 1px 8px rgb(0 0 0 / 0.04);
+
+  /* barra di attesa della risposta */
+  --animate-indeterminate: indeterminate 1.4s ease-in-out infinite;
+  @keyframes indeterminate {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(300%);
+    }
+  }
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--color-app);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    font-feature-settings: 'ss01';
+  }
+
+  /* niente ritardo del doppio tocco sui comandi */
+  button,
+  a,
+  select,
+  input,
+  textarea {
+    touch-action: manipulation;
+  }
+
+  /* anello di focus visibile da tastiera su ogni elemento interattivo */
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

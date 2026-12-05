@@ -12,69 +12,46 @@ export type SSEEvent =
   | { type: 'denied'; domain: string; message: string }
   | { type: 'done' };
 
-const GATEWAY_URL = import.meta.env.VITE_GATEWAY_URL || 'http://localhost:8000';
-/**
- * Simula uno stream SSE (Mock) rispettando esattamente docs/API_CONTRACT.md
- * Utile per testare il frontend in autonomia senza l'orchestrator attivo.
- */
-export async function streamMockChat(
-  message: string,
-  onEvent: (ev: SSEEvent) => void,
-  onLatency?: (ttftMs: number, totalMs: number) => void
-) {
-  const start = performance.now();
-  const lower = message.toLowerCase();
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export const AUTH_STORAGE_KEY = 'arol_auth_user';
 
-  // Simulazione Denied
-  if (lower.includes('preventivo') || lower.includes('prezzi')) {
-    await sleep(200);
-    onEvent({ type: 'denied', domain: 'commercial', message: 'Your profile (technician) cannot access quotes and orders.' });
-    onEvent({ type: 'done' });
-    if (onLatency) onLatency(200, 250);
-    return;
+export function getSessionToken(): string {
+  try {
+    return JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) || '{}').session_token || '';
+  } catch {
+    return '';
   }
-  // Scegliamo quale agente simulare in base alle parole chiave della domanda
-  let agent: AgentType = 'documentation';
-  let replyText = 'Controllare la fornitura d\'aria della macchina.';
-  let sources: SourceCitation[] = [{ doc: '17478_manual_EN.pdf', page: 42 }];
-
-  if (lower.includes('allarme') || lower.includes('telemetria')) {
-    agent = 'telemetry';
-    replyText = 'Telemetria in tempo reale: la coppia è in deriva.';
-    sources = [];
-  }
- // 1. Evento agent
-  await sleep(180);
-  onEvent({ type: 'agent', name: agent });
- //2. Eventi token (parola per parola)
-  const words = replyText.split(' ');
-  let ttftRecorded = false;
-  let ttft = 0;
-
-  for (let i = 0; i < words.length; i++) {
-    await sleep(45);
-    if (!ttftRecorded) {
-      ttft = Math.round(performance.now() - start);
-      ttftRecorded = true;
-    }
-    onEvent({ type: 'token', text: (i === 0 ? '' : ' ') + words[i] });
-  }
-  // 3. Eventi source (solo se presenti, es. agente doc)
-  for (const s of sources) {
-    await sleep(80);
-    onEvent({ type: 'source', doc: s.doc, page: s.page });
-  }
-// 4. Evento done
-  await sleep(50);
-  onEvent({ type: 'done' });
-  if (onLatency) onLatency(ttft, Math.round(performance.now() - start));
 }
+
+/** fetch verso il gateway con il token di sessione; 401 = sessione scaduta, si torna al login */
+export async function apiFetch(path: string, init: RequestInit = {}) {
+  // percorso relativo: il server di Vite inoltra /api al gateway (vite.config.ts)
+  const res = await fetch(path, {
+    ...init,
+    headers: { ...init.headers, Authorization: `Bearer ${getSessionToken()}` },
+  });
+  if (res.status === 401) {
+    localStorage.removeItem(AUTH_STORAGE_KEY);
+    window.location.reload();
+  }
+  return res;
+}
+// il gateway chiude dopo 120 s verso l'orchestrator: oltre questo margine la connessione e' appesa
+const CHAT_TIMEOUT_MS = 150_000;
+
+/** risposta HTTP di errore del gateway prima dello stream (403, 404, 5xx...) */
+export class GatewayHttpError extends Error {
+  status: number;
+  constructor(status: number) {
+    super(`Errore Gateway: ${status}`);
+    this.status = status;
+  }
+}
+
 /**
  * Chiama il Gateway reale (POST /api/chat) e fa il parsing dello stream SSE (text/event-stream)
  */
 export async function streamGatewayChat(
-  params: { sessionId: string; userId: string; machineId: string; message: string },
+  params: { sessionId: string; machineId: string; message: string; signal?: AbortSignal },
   onEvent: (ev: SSEEvent) => void,
   onLatency?: (ttftMs: number, totalMs: number) => void
 ) {
@@ -82,47 +59,52 @@ export async function streamGatewayChat(
   let ttft = 0;
   let ttftRecorded = false;
 
-  const response = await fetch(`${GATEWAY_URL}/api/chat`, {
+  const response = await apiFetch('/api/chat', {
     method: 'POST',
+    // "Interrompi" dell'utente oppure timeout, il primo che arriva
+    signal: params.signal
+      ? AbortSignal.any([params.signal, AbortSignal.timeout(CHAT_TIMEOUT_MS)])
+      : AbortSignal.timeout(CHAT_TIMEOUT_MS),
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       session_id: params.sessionId,
-      user_id: params.userId,
       machine_id: params.machineId,
       message: params.message,
     }),
   });
 
-  if (!response.ok || !response.body) throw new Error(`Errore Gateway: ${response.status}`);
+  if (!response.ok || !response.body) throw new GatewayHttpError(response.status);
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder('utf-8');
   let buffer = '';
 
+  const handleLine = (rawLine: string) => {
+    const line = rawLine.trim();
+    if (!line.startsWith('data:')) return;
+    let parsed: SSEEvent;
+    try {
+      parsed = JSON.parse(line.slice(5).trim()) as SSEEvent;
+    } catch {
+      return; // riga malformata: si salta
+    }
+    if ((parsed.type === 'token' || parsed.type === 'denied') && !ttftRecorded) {
+      ttft = Math.round(performance.now() - start);
+      ttftRecorded = true;
+    }
+    onEvent(parsed);
+  };
+
   while (true) {
     const { value, done } = await reader.read();
     if (done) break;
-
     buffer += decoder.decode(value, { stream: true });
     const lines = buffer.split('\n');
     buffer = lines.pop() || '';
-
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
-      if (line.startsWith('data:')) {
-        try {
-          const parsed = JSON.parse(line.slice(5).trim()) as SSEEvent;
-          if ((parsed.type === 'token' || parsed.type === 'denied') && !ttftRecorded) {
-            ttft = Math.round(performance.now() - start);
-            ttftRecorded = true;
-          }
-          onEvent(parsed);
-        } catch { // Ignora righe JSON parziali o malformate
-            }
-      }
-    }
+    lines.forEach(handleLine);
   }
+  // ultimo pezzo, se lo stream finisce senza "\n"
+  buffer += decoder.decode();
+  if (buffer) handleLine(buffer);
   if (onLatency) onLatency(ttft, Math.round(performance.now() - start));
 }
-
-export { GATEWAY_URL };
