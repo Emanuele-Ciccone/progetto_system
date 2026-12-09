@@ -296,9 +296,18 @@ GROUP BY machineId;
 
 ## 5. Open questions (ask course staff / AROL)
 
+Decided without an answer:
+
+- **Accumulated service hours** (E8): there is no hours column and telemetry covers only 30 days, so the hours
+  since delivery are not estimated (an estimate from `deliveryDate` and typical shifts would be our own guess).
+  E8 is answered from the evidence in the data: the `healthNote` "overhaul threshold exceeded", the Overhaul
+  tickets and, for users who may see quotes, the overhaul quote of the machine. Asked for the total hours, the
+  assistant says that they are not in the data and gives the 30-day hours as such
+  (`orchestrator/app/agents/telemetry.py`, `service_hours_section`).
+
+Still open:
+
 - **"Approved after its validity had expired"** (dataset README, E5): no approved revision has `issuedAt > validUntil`.
   The closest cases are QTE-2025-0008 (approved, never ordered, within validity) and QTE-2026-0011
   (ordered after expiry, E6). Which one is meant?
-- **Accumulated service hours**: there is no hours column. Telemetry covers only 30 days. Should hours be estimated
-  (e.g. from `deliveryDate` and typical shifts), or is the `healthNote` flag + tickets the intended evidence?
 - **ORD-2025-0004**: 3 order lines vs 4 quote lines in the approved revision. Intentional?

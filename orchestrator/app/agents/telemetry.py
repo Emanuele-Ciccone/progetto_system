@@ -1,7 +1,7 @@
 """Telemetry agent: TelemetrySnapshots, Alarms, MaintenanceTickets from data/arol.db.
 
 """
-from app.access import query_one, query_all
+from app.access import can_access, query_one, query_all
 import re
 from collections import Counter, defaultdict
 from datetime import date, timedelta
@@ -84,10 +84,28 @@ def context(state) -> tuple[str, list]:
     """Telemetry part of the prompt: rules + data of the machine in the state."""
     machine_id = state["machine_id"]
     # the total of the period last, next to the question: among the alarms it was ignored ("last three weeks not available")
-    data = "\n\n".join([status_section(machine_id), alarms_section(machine_id), tickets_section(machine_id),
-                        period_line(machine_id, state.get("period"))]).rstrip()
+    data = "\n\n".join(part for part in [status_section(machine_id), alarms_section(machine_id), tickets_section(machine_id),
+                                          service_hours_section(machine_id), anomalies_section(machine_id),
+                                          overhaul_quotes(state), period_line(machine_id, state.get("period"))] if part)
     serial = query_one("SELECT serialNumber FROM Machines WHERE machineId = ?", machine_id)[0]
     return PROMPT.format(today=TODAY, machine_id=machine_id, serial=serial, data=data), []  # no manual page to offer as source
+
+
+def overhaul_quotes(state) -> str:
+    """E8 across domains, only for a user who may see quotes: the overhaul offered for a machine past its threshold
+    ("is an overhaul needed? is there a quote?" did not say the threshold was passed, RESULTS.md section 78)."""
+    machine_id = state["machine_id"]
+    if not can_access(state.get("visibility", ""), "commercial"):
+        return ""
+    if not query_one("SELECT 1 FROM TelemetrySnapshots WHERE machineId = ? AND healthNote LIKE '%overhaul threshold exceeded%'", machine_id):
+        return ""
+    rows = query_all(
+        "SELECT q.quoteId, r.revisionNumber, r.revisionStatus, l.description FROM QuoteLines l "
+        "JOIN QuoteRevisions r ON r.quoteRevisionId = l.quoteRevisionId JOIN Quotes q ON q.quoteId = r.quoteId "
+        "WHERE l.machineId = ? AND l.description LIKE '%overhaul%' AND r.revisionNumber = "
+        "(SELECT MAX(revisionNumber) FROM QuoteRevisions WHERE quoteId = q.quoteId)", machine_id)
+    return ("Overhaul quotes for this machine (commercial data; the user may see it): "
+            + ("; ".join(f"{q} rev {n} {st} - {d}" for q, n, st, d in rows) or "none") + ".")
 
 
 def status_section(machine_id: str) -> str:
@@ -278,6 +296,127 @@ def period_line(machine_id: str, period: tuple[str, str] | None) -> str:
     return details + f"\nTotal of the period asked, {start} to {end} ({days} day{'s' if days > 1 else ''}): {len(alarms)} alarms.{note}"
 
 
+def anomalies_section(machine_id: str) -> str:
+    """Anomalies and performance degradation, computed here against the machine's own history and nominal rate.
+
+    The LLM had only 30-day totals and the last 7 days: "has performance degraded?" got "no specific information",
+    "sudden production drops?" got "none", "energy per piece vs the previous weeks?" got "not in the data"
+    (RESULTS.md section 79). Other companies' machines are never used as a reference.
+    """
+    rows = query_all("SELECT timestamp, productionRateBph, temperatureC, energyKwh, alarmCount, healthNote "
+                     "FROM TelemetrySnapshots WHERE machineId = ? ORDER BY timestamp", machine_id)
+    profile = query_one("SELECT configurationProfile FROM Machines WHERE machineId = ?", machine_id)[0]
+    nominal = int(re.search(r"(\d+) bph", profile).group(1))
+    last_day = date.fromisoformat(rows[-1][0][:10])
+    # 7-day blocks ending with the last day of data, oldest first; the 2 days before the first block are left out
+    weeks = []
+    for k in range(3, -1, -1):
+        end = last_day - timedelta(days=7 * k)
+        start = end - timedelta(days=6)
+        week = [r for r in rows if start.isoformat() <= r[0][:10] <= end.isoformat()]
+        prod = [r for r in week if r[1] > 0]
+        pieces = sum(r[1] for r in prod)
+        weeks.append({"from": start.isoformat(), "to": end.isoformat(), "hours": len(prod),
+                      "bph": sum(r[1] for r in prod) / len(prod) if prod else None,
+                      "temp": sum(r[2] for r in prod) / len(prod) if prod else None,
+                      "alarms": sum(r[4] for r in week),
+                      "kwh": 1000 * sum(r[3] for r in prod) / pieces if pieces else None})
+    def show(w):
+        if not w["hours"]:
+            return f"{w['from']} to {w['to']}: no production, {w['alarms']} alarms"
+        return (f"{w['from']} to {w['to']}: {w['hours']} productive hours, {round(w['bph'])} bph ({round(100 * w['bph'] / nominal)}% "
+                f"of nominal), {w['temp']:.1f} °C, {w['alarms']} alarms, {w['kwh']:.2f} kWh per 1000 pieces")
+    lines = ["Weekly trend (productive hours only): " + "; ".join(show(w) for w in weeks) + "."]
+    production_drop = False
+    last, before = weeks[-1], [w for w in weeks[:-1] if w["hours"]]
+    if last["hours"] and before:
+        def avg(key):
+            return sum(w[key] * w["hours"] for w in before) / sum(w["hours"] for w in before)
+        d_bph, d_temp, d_kwh = 100 * (last["bph"] / avg("bph") - 1), last["temp"] - avg("temp"), 100 * (last["kwh"] / avg("kwh") - 1)
+        rate_last = 100 * last["alarms"] / last["hours"]
+        rate_before = 100 * sum(w["alarms"] for w in before) / sum(w["hours"] for w in before)
+        production_drop = d_bph <= -5
+        found = [f for f, bad in ((f"production {d_bph:+.1f}%", production_drop), (f"temperature {d_temp:+.1f} °C", d_temp >= 1),
+                                  (f"energy per piece {d_kwh:+.1f}%", d_kwh >= 5),
+                                  (f"alarms {rate_last:.1f} per 100 productive hours against {rate_before:.1f}",
+                                   rate_last >= 1.5 * rate_before and last["alarms"] >= 5)) if bad]
+        lines.append(f"Last 7 days against the weeks before: production {d_bph:+.1f}%, temperature {d_temp:+.1f} °C, energy per "
+                     f"piece {d_kwh:+.1f}%, alarms {rate_last:.1f} against {rate_before:.1f} per 100 productive hours. "
+                     + (f"Performance degradation: {', '.join(found)}." if found else
+                        "Performance degradation: none (production, temperature, energy and alarms are stable)."))
+    # single hours far below the machine's usual production (z < -3 on its productive hours)
+    prod = [r for r in rows if r[1] > 0]
+    mean = sum(r[1] for r in prod) / len(prod)
+    sd = (sum((r[1] - mean) ** 2 for r in prod) / len(prod)) ** 0.5
+    drops = [r for r in prod if sd and (r[1] - mean) / sd < -3]
+    lines.append("Sudden production drops (single hours far below the usual " + f"{round(mean)} bph): "
+                 + ("; ".join(f"{r[0]} {r[1]} bph ({round(100 * r[1] / mean)}%), {r[2]} °C - {r[5]}" for r in drops) or "none") + ".")
+    # days with many alarms: at least twice the daily average and 4 or more
+    per_day = defaultdict(int)
+    for r in rows:
+        per_day[r[0][:10]] += r[4]
+    daily = sum(per_day.values()) / len(per_day)
+    busy = [f"{d} ({n})" for d, n in sorted(per_day.items()) if n >= max(4, 2 * daily)]
+    lines.append(f"Days with many alarms (average {daily:.1f} a day): " + (", ".join(busy) or "none") + ".")
+    # stretches of 3 or more days without production, with their states: "why no production for a week in July?" got
+    # "no specific information" (MCH-0005, 2026-07-12 to 2026-07-19 Idle and Stopped)
+    days = defaultdict(lambda: [0, Counter()])
+    for r in query_all("SELECT date(timestamp), productionRateBph, operationalStatus FROM TelemetrySnapshots WHERE machineId = ? "
+                       "ORDER BY timestamp", machine_id):
+        days[r[0]][0] += r[1] > 0
+        days[r[0]][1][r[2]] += 1
+    stretches, current = [], []
+    for d in sorted(days):
+        if days[d][0] == 0:
+            current.append(d)
+        else:
+            stretches.append(current) if len(current) >= 3 else None
+            current = []
+    if len(current) >= 3:
+        stretches.append(current)
+    def states(ds):
+        c = sum((days[d][1] for d in ds), Counter())
+        return ", ".join(f"{st} {n} h" for st, n in c.most_common())
+    lines.append("Stretches of 3 or more days without production: " + ("; ".join(
+        f"{ds[0]} to {ds[-1]} ({len(ds)} days: {states(ds)})" for ds in stretches) or "none")
+        + ". Idle and Stopped hours are no production planned, not a fault.")
+    # production always below nominal in productive hours: not a degradation if it is the same every week
+    lines.append(nominal_line(mean, nominal, [w["bph"] for w in weeks if w["hours"]], production_drop))
+    return "\n".join(lines)
+
+
+def nominal_line(mean: float, nominal: int, weekly_bph: list[float], production_drop: bool) -> str:
+    """Production against the nominal rate. "Every week the same, not a degradation" only when it is true: written always,
+    it contradicted a production drop found just above (RESULTS.md section 80)."""
+    line = f"In productive hours the machine makes on average {round(mean)} bph, {round(100 * mean / nominal)}% of its nominal {nominal} bph"
+    stable = bool(weekly_bph) and (max(weekly_bph) - min(weekly_bph)) / mean <= 0.05
+    if stable and not production_drop:
+        return line + ", every week the same: the usual micro-stops, not a degradation."
+    return line + ", not the same every week: see the weekly trend above."
+
+
+def service_hours_section(machine_id: str) -> str:
+    """E8: what the data says about the service hours and the overhaul threshold. Its own section after the tickets:
+    inside the status section "how many AL024 are unresolved?" got 2 for 1 (RESULTS.md section 78)."""
+    hours_all, n = query_one("SELECT COUNT(*), SUM(productionRateBph > 0) FROM TelemetrySnapshots WHERE machineId = ?", machine_id)
+    out = []
+    # E8. "has it passed a maintenance threshold of the manual?" got "183 productive hours: the 12000 h one not yet reached",
+    # and "how many service hours?" got the 720 hours of the data (RESULTS.md section 78)
+    delivered = query_one("SELECT deliveryDate FROM Machines WHERE machineId = ?", machine_id)[0]
+    out.append(f"Service hours: the data covers only the last 30 days ({hours_all} hours, {n} of them productive). The "
+                 f"machine's accumulated service hours since its delivery ({delivered}) are not in the data: never give these "
+                 f"30-day hours as its total, never compare them with the hour intervals of the manual.")
+    flag = query_one("SELECT COUNT(*), MIN(timestamp), MAX(timestamp) FROM TelemetrySnapshots "
+                     "WHERE machineId = ? AND healthNote LIKE '%overhaul threshold exceeded%'", machine_id)
+    if flag[0]:
+        out.append(f"Overhaul threshold: the note \"overhaul threshold exceeded\" ({flag[0]} hours, from {flag[1]} to {flag[2]}) "
+                     f"means that the machine's service hours have passed its overhaul threshold: an overhaul is due, and the "
+                     f"head temperature above baseline is the sign of it.")
+    else:
+        out.append("Overhaul threshold: no note says that this machine has passed it.")
+    return "\n".join(out)
+
+
 def tickets_section(machine_id: str) -> str:
     """Maintenance tickets, with the alarm that opened them.
 
@@ -313,13 +452,17 @@ def tickets_section(machine_id: str) -> str:
         for t in tickets:
             groups[t[column]].append(t[0])
         return "; ".join(f"{name} {len(ids)} ({', '.join(ids)})" for name, ids in sorted(groups.items(), key=lambda g: -len(g[1])))
+    # by type with the status: "open overhaul tickets?" listed TCK-0057, remote troubleshooting (RESULTS.md section 78)
+    by_type = defaultdict(list)
+    for t in tickets:
+        by_type[t[2]].append(f"{t[0]} {t[3]}")
     # counted here: "how many tickets were closed or resolved?" got 4, then 5; "which scheduled tickets?" got the open ones
     # (RESULTS.md section 66)
     done = [t[0] for t in tickets if t[3] in ("Closed", "Resolved")]
     return (f"Maintenance tickets: {len(tickets)} ({by_alarm} opened for an alarm, {len(tickets) - by_alarm} not originated "
             f"by an alarm) - " + "; ".join(parts) + ".\n"
             f"Tickets per owner: {per_owner}.\n"
-            f"Tickets per type: {grouped(2)}.\n"
+            "Tickets per type: " + "; ".join(f"{k} {len(v)} ({', '.join(v)})" for k, v in sorted(by_type.items(), key=lambda g: -len(g[1]))) + ".\n"
             f"Tickets per status: {grouped(3)}.\n"
             f"Tickets finished (Closed or Resolved): {len(done)}" + (f" ({', '.join(done)})" if done else "") + ".\n"
             f"Tickets still open (not Closed or Resolved): {len(still_open)}" + (" - " + "; ".join(still_open) if still_open else "") + ".")

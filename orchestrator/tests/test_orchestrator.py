@@ -294,8 +294,15 @@ def test_citation_of_a_page_not_given_is_fixed():
     assert fix_citations("Intervals [17478_manual_EN.pdf p.183] and [17478_manual_EN.pdf p.194, 192].", citable) \
         == "Intervals [17478_manual_EN.pdf p.194] and [17478_manual_EN.pdf p.194]."  # printed 183 = PDF 194
     assert fix_citations("Table [manual.pdf p.193].", citable) == "Table [17478_manual_EN.pdf p.193]."
-    assert fix_citations("No manual [17478_manual_EN.pdf p.192].", None) == "No manual [17478_manual_EN.pdf p.192]."
+    assert fix_citations("No manual given [manual.pdf p.12].", None) == "No manual given."
     assert fix_citations("Ok [17478_manual_EN.pdf p.193, 194].", citable) == "Ok [17478_manual_EN.pdf p.193, 194]."
+
+
+def test_citation_without_manual_pages_is_removed(monkeypatch):
+    # an answer from the commercial data alone cited "[manual.pdf p.12]" (RESULTS.md section 78)
+    llm = RecordingLLM(responses=["commercial", "An overhaul is due [manual.pdf p.12]."])
+    _, data = call_chat(monkeypatch, {**BODY, "user_id": "USR-011"}, llm=llm)
+    assert "".join(d["text"] for d in data if d["type"] == "token") == "An overhaul is due."
 
 
 def test_streamed_citation_of_a_page_not_given_is_removed(monkeypatch):
@@ -305,7 +312,7 @@ def test_streamed_citation_of_a_page_not_given_is_removed(monkeypatch):
     assert sources(data) == [("17478_manual_EN.pdf", 86)]
 
 
-# --- alarm codes: exact row of THIS machine's manual (docs/TODO.md 4d) ---
+# --- alarm codes: exact row of THIS machine's manual ---
 
 ALARM_PAGE = Document(  # same SHAPE as the p.86 chunk (rows 61-62 without own description); invented text, no manual excerpt
     page_content="MESSAGE DESCRIPTION RESET MODE\n60 RIGHT-FRONT DOOR OPEN \n(SQ12)\nTest description of row 60.\n"
@@ -1099,7 +1106,8 @@ def test_streamed_answer_drops_a_data_reference_split_across_tokens(monkeypatch)
     reply = "Ticket TCK-0032 [Tickets still open: 1 - TCK-0032] in progress [17478_manual_EN.pdf p.83]."
     llm = RecordingLLM(responses=["commercial", reply])  # commercial: one LLM call less than telemetry (no period)
     _, data = call_chat(monkeypatch, {**BODY, "user_id": "USR-011"}, llm=llm)
-    assert "".join(d["text"] for d in data if d["type"] == "token") == "Ticket TCK-0032 in progress [17478_manual_EN.pdf p.83]."
+    # the manual citation goes too: no manual page was given to this commercial answer (section 78)
+    assert "".join(d["text"] for d in data if d["type"] == "token") == "Ticket TCK-0032 in progress."
 
 
 def test_streamed_answer_fixes_an_id_split_across_tokens(monkeypatch):
@@ -1256,7 +1264,43 @@ def test_alarms_and_tickets_are_grouped_by_status_and_type():
     assert "Critical 3: ALM-0024 AL086_LINE_EMERGENCY_PRESSED, ALM-0041 AL024_FRONT_PANEL_EMERGENCY_PRESSED, ALM-0043" in telemetry.alarms_section("MCH-0001")
     t = telemetry.tickets_section("MCH-0006")
     assert "Tickets finished (Closed or Resolved): 5 (TCK-0015, TCK-0020, TCK-0056, TCK-0061, TCK-0064)." in t
-    assert "Scheduled maintenance 2 (TCK-0014, TCK-0039)" in telemetry.tickets_section("MCH-0001")
+    assert "Scheduled maintenance 2 (TCK-0014 Resolved, TCK-0039 Resolved)" in telemetry.tickets_section("MCH-0001")
+
+
+def test_anomalies_and_degradation():
+    # computed against the machine's own history (RESULTS.md section 79)
+    s = telemetry.anomalies_section("MCH-0001")
+    assert "2026-07-29 to 2026-08-04: 128 productive hours, 34393 bph (86% of nominal)" in s
+    assert "Performance degradation: none" in s
+    assert "2026-07-17T05:00 13450 bph (39%)" in s and "Critical alarm active" in s  # sudden drop, with its reason
+    assert "Days with many alarms (average 1.8 a day): 2026-07-07 (6), 2026-07-17 (5), 2026-07-29 (7), 2026-08-03 (5)." in s
+    assert "87% of its nominal 40000 bph, every week the same" in s
+    assert "0.37 kWh per 1000 pieces" in telemetry.anomalies_section("MCH-0008")
+    assert "2026-07-15 to 2026-07-21: 16 productive hours" in telemetry.anomalies_section("MCH-0005")
+    assert "2026-07-11 to 2026-07-19 (9 days: Idle 120 h, Stopped 96 h)" in telemetry.anomalies_section("MCH-0005")
+
+
+def test_nominal_line_never_contradicts_a_drop():
+    # "every week the same, not a degradation" was written also after a production drop (RESULTS.md section 80)
+    stable = telemetry.nominal_line(1000, 1200, [1010, 995, 1000, 990], production_drop=False)
+    assert stable.endswith("every week the same: the usual micro-stops, not a degradation.")
+    for weekly, drop in (([1010, 995, 1000, 990], True), ([1100, 1050, 950, 900], False)):
+        line = telemetry.nominal_line(1000, 1200, weekly, production_drop=drop)
+        assert "not a degradation" not in line and line.endswith("not the same every week: see the weekly trend above.")
+
+
+def test_overhaul_threshold_e8():
+    # E8: the note means the service hours passed the overhaul threshold; the 30-day hours are not the total (section 78)
+    s = telemetry.service_hours_section("MCH-0007")
+    assert "accumulated service hours since its delivery (2007-11-06) are not in the data" in s
+    assert 'the note "overhaul threshold exceeded" (286 hours,' in s and "an overhaul is due" in s
+    assert "no note says that this machine has passed it" in telemetry.service_hours_section("MCH-0001")
+    assert "Overhaul 6 (TCK-0010 Resolved, TCK-0016 In progress," in telemetry.tickets_section("MCH-0007")
+    # the overhaul quote only for who may see quotes, only for a machine past the threshold
+    full = telemetry.overhaul_quotes({"machine_id": "MCH-0007", "visibility": "full"})
+    assert "QTE-2025-0003 rev 3 Rejected - EAGLE VA turret general overhaul, 24000 h" in full
+    assert telemetry.overhaul_quotes({"machine_id": "MCH-0007", "visibility": "technician"}) == ""
+    assert telemetry.overhaul_quotes({"machine_id": "MCH-0001", "visibility": "full"}) == ""
 
 
 def test_long_procedure_is_followed_to_its_last_page():

@@ -98,9 +98,9 @@ def fix_citations(text: str, citable: dict | None) -> str:
     """Only pages the LLM was given: "p.192" for the intervals of p.194 (3 answers of 422 with citations, RESULTS.md
     section 77). A printed page number becomes its PDF page; a page not given is removed, and the citation with it if
     nothing is left. citable: {"doc": file name, "pages": [PDF pages given], "offset": PDF minus printed page or None}."""
-    if not citable:
-        return text
     def fix(m):
+        if not citable:  # no manual page given at all: "[manual.pdf p.12]" in an answer from the machine data (section 78)
+            return ""
         pages = []
         for n in map(int, re.findall(r"\d+", m[3])):
             if n in citable["pages"]:

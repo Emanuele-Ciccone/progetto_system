@@ -74,6 +74,34 @@ Tests:
 
     uv run pytest
 
+## Orchestrator: evaluation
+
+Needs the orchestrator set up as above (index, page summaries, Ollama running). Stop the servers
+first: the evaluation uses the same Ollama models, and its timings are not reliable while the chat
+is in use. Each script calls the real models, without the gateway. Run from `orchestrator/`:
+
+    uv run --env-file .env python -m app.eval_answers <name>                  # 50 questions, eval/answers.json
+    uv run --env-file .env python -m app.eval_answers <name> regression.json  # 65 questions answered wrong in the past
+    uv run --env-file .env python -m app.eval_router <name>                   # 35 questions: domains chosen by the router
+    uv run --env-file .env python -m app.eval_retrieval <name> [k]            # 33 questions: manual pages found
+    uv run --env-file .env python -m app.eval_stale_history <name>            # follow-up questions and chat memory
+    uv run python -m app.plot_eval <name> [<name> ...]                        # plots of answer runs, in eval/plots/
+
+`<name>` labels the run. `eval_answers` can repeat every question: add the number of repeats
+after the file name. To try another model: `LLM_MODEL=ollama:<model> uv run --env-file .env python -m app.eval_answers <name>`.
+
+What `eval_answers` checks for every question: HTTP status, agents used, refusals (`denied`), the
+expected facts in the answer (each group is satisfied by any of its alternatives), the cited manual
+pages, forbidden text, the language of the answer, time to the first word and total time. A question
+in the JSON files has `user`, `machine`, `q` and, when checked, `domains`, `denied`, `facts`, `pages`,
+`must_not`.
+
+Results are saved in `eval/runs/<date>_<kind>-<name>.json` with the settings used. That folder is not
+committed: the answers contain text taken from the AROL manuals.
+
+The automatic check only searches for the expected words. A right answer written with other words can
+fail it, and a wrong one can pass it: read the answers too, the run file keeps each of them in full.
+
 ## Gateway: run
 
 Needs `data/arol.db` (see Setup) and the orchestrator on port 8001.
