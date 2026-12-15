@@ -1,7 +1,7 @@
 """Write data/summaries.json: for every page of every manual, the questions it answers in everyday words.
 
 Run once after app.ingest: uv run python -m app.summarize (about 20 minutes with gemma4:12b, resumable).
-The LLM reads the list to choose the pages of a question (RESULTS.md section 65).
+The LLM reads the list to choose the pages of a question.
 """
 import json
 

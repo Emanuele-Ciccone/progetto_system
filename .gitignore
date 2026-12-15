@@ -15,7 +15,6 @@ Project-Q2-DataBase/
 data/arol.db
 data/chroma/
 data/summaries.json
-data/telemetry/*.csv
 data/memory.db*
 # evaluation runs contain manual excerpts (chunk text, answers): course use only, never commit
 orchestrator/eval/runs/

@@ -168,7 +168,7 @@ def test_names_other_company(text, refused):
 
 
 def test_other_company_named_in_the_question_is_refused(monkeypatch):
-    # "How many alarms has MCH-0001?" got "no data"; the assignment wants an explicit refusal (RESULTS.md section 72)
+    # "How many alarms has MCH-0001?" got "no data"; the assignment wants an explicit refusal
     llm = RecordingLLM(responses=["telemetry"])
     llm.calls.clear()
     status, data = call_chat(monkeypatch, {**BODY, "message": "How many alarms has MCH-0001?"}, llm=llm)
@@ -197,7 +197,7 @@ def test_refused_question_does_not_stay_in_the_chat_memory():
     ("Quando arriva ORD-2026-0008?", "telemetry", ["telemetry", "commercial"]),
     ("Cosa significa AL019?", "documentation", ["documentation"])])  # an alarm code, not an alarm id
 def test_ids_bring_their_data_source(question, router_answer, expected):
-    # the manual has no alarm ids: "come risolvo ALM-0124 e ALM-0126?" got "no information" (RESULTS.md section 75)
+    # the manual has no alarm ids: "come risolvo ALM-0124 e ALM-0126?" got "no information"
     graph = build_graph(FakeLLM(responses=[router_answer, "ok"]), checkpointer=InMemorySaver())
     base = {"machine_id": "MCH-0004", "company_id": "CMP-003", "visibility": "full", "serial_number": "17478"}
     out = graph.invoke({**base, "messages": [HumanMessage(question)]}, {"configurable": {"thread_id": question}})
@@ -287,7 +287,7 @@ def test_two_pages_in_one_citation(monkeypatch):
 
 
 def test_citation_of_a_page_not_given_is_fixed():
-    # "p.192" for the maintenance intervals of p.194: a page the LLM never read (RESULTS.md section 77)
+    # "p.192" for the maintenance intervals of p.194: a page the LLM never read
     from app.graph import fix_citations
     citable = {"doc": "17478_manual_EN.pdf", "pages": [193, 194], "offset": 11}
     assert fix_citations("120 ore [17478_manual_EN.pdf p.192].", citable) == "120 ore."
@@ -299,7 +299,7 @@ def test_citation_of_a_page_not_given_is_fixed():
 
 
 def test_citation_without_manual_pages_is_removed(monkeypatch):
-    # an answer from the commercial data alone cited "[manual.pdf p.12]" (RESULTS.md section 78)
+    # an answer from the commercial data alone cited "[manual.pdf p.12]"
     llm = RecordingLLM(responses=["commercial", "An overhaul is due [manual.pdf p.12]."])
     _, data = call_chat(monkeypatch, {**BODY, "user_id": "USR-011"}, llm=llm)
     assert "".join(d["text"] for d in data if d["type"] == "token") == "An overhaul is due."
@@ -348,14 +348,14 @@ def test_table_rows_split_own_text_and_shared_cells():
 
 
 def test_shared_row_text_is_written_in_the_note(monkeypatch):
-    # the general note ("rows without a description share the row above") was applied to AL062 but not to AL066
-    # (RESULTS.md section 21): the shared text is now copied into the note for the asked row
+    # the general note ("rows without a description share the row above") was applied to AL062 but not to AL066:
+    # the shared text is now copied into the note for the asked row
     llm = RecordingLLM(responses=["documentation", "Close the door."])
     call_chat(monkeypatch, AL062, manual=[ALARM_PAGE], llm=llm)
     prompt = agent_prompt(llm)
     assert ('Row 62 has no text of its own (merged cells in the PDF): its whole text is the one of row 60: '
             '"Test description of row 60. Test reset of row 60."') in prompt
-    # the general "report both" note made the LLM invent a reset for AL021 (section 29): only for unresolved rows
+    # the general "report both" note made the LLM invent a reset for AL021: only for unresolved rows
     assert "report both" not in prompt
 
 
@@ -379,7 +379,7 @@ def test_alarm_code_lowercase_or_as_a_word(monkeypatch):
 
 
 def test_italian_al_before_a_number_is_not_an_alarm_code():
-    # "al 60%" became AL060 and put an unrelated alarm row at the top of the prompt (RESULTS.md section 25)
+    # "al 60%" became AL060 and put an unrelated alarm row at the top of the prompt
     assert documentation.alarm_codes("Posso far lavorare la macchina al 60% della velocità nominale?") == []
     assert documentation.alarm_codes("Quanti allarmi dal 20 luglio al 31 luglio?") == []
     assert documentation.alarm_codes("Al 31 luglio quanti allarmi c'erano?") == []
@@ -497,7 +497,7 @@ def test_router_gets_rewritten_question(monkeypatch):
 
 def test_agent_answers_the_standalone_question_without_old_answers(monkeypatch):
     # with the whole history the LLM copied its own old (wrong) answer from the chat memory instead of the
-    # current data (RESULTS.md section 21): the answering LLM sees only the rewritten question
+    # current data: the answering LLM sees only the rewritten question
     llm, _, _ = two_turns(monkeypatch)
     agent_msgs = llm.calls[4]
     assert [m.content for m in agent_msgs[1:]] == ["How do I reset alarm AL062?"]
@@ -515,7 +515,7 @@ def test_production_counts_only_productive_hours():
 
 
 def test_energy_of_the_whole_30_days():
-    # "How much energy in the last 30 days?" got 776.1 kWh, the productive hours only (RESULTS.md section 27)
+    # "How much energy in the last 30 days?" got 776.1 kWh, the productive hours only
     s = telemetry.status_section("MCH-0004")
     assert "Energy in the whole last 30 days (720 hours, producing or not): 947.1 kWh (776.1 kWh of them in the productive hours)." in s
 
@@ -543,7 +543,7 @@ def test_unresolved_alarms_only():
 
 
 def test_alarms_per_month_and_per_day():
-    # "How many alarms in July?" got 12 (the 30-day total) and 2 ids: resolved alarms had no date (RESULTS.md section 70)
+    # "How many alarms in July?" got 12 (the 30-day total) and 2 ids: resolved alarms had no date
     s = telemetry.alarms_section("MCH-0004")
     assert "Alarms per month (data from 2026-07-06): 2026-07: 10; 2026-08: 2. Last 7 days (2026-07-29 to 2026-08-04): 2." in s
     assert "- 2026-07-07: 3 (ALM-0115 AL066_ENTRANCE_TUNNEL_OPEN Resolved, ALM-0116 " in s
@@ -555,9 +555,9 @@ def test_alarms_per_month_and_per_day():
 
 
 def test_alarms_of_the_period_of_the_question():
-    # "How many alarms between July 27 and July 31?" got 11, 12, 16, 17: the LLM cannot sum the days (section 71)
+    # "How many alarms between July 27 and July 31?" got 11, 12, 16, 17: the LLM cannot sum the days
     assert telemetry.period_line("MCH-0007", ("2026-07-27", "2026-07-31")).endswith("\nTotal of the period asked, 2026-07-27 to 2026-07-31 (5 days): 18 alarms.")
-    # only the alarms and tickets of those days (RESULTS.md section 76)
+    # only the alarms and tickets of those days
     day = telemetry.period_line("MCH-0007", ("2026-07-31", "2026-07-31"))
     assert "not resolved: ALM-0217 (Acknowledged), ALM-0220 (Open);" in day and "ALM-0177" not in day
     assert "Critical: ALM-0220;" in day and "tickets opened in these days: TCK-0057 (In progress)." in day
@@ -642,7 +642,7 @@ def test_current_revision_is_the_highest_even_if_rejected():
 
 
 def test_quote_validity_compared_with_today():
-    # E5: QTE-2026-0013 (Submitted, valid until 2026-07-30) was offered as "open and valid" on 2026-08-05 (RESULTS.md section 28)
+    # E5: QTE-2026-0013 (Submitted, valid until 2026-07-30) was offered as "open and valid" on 2026-08-05
     s = commercial.quotes_section("CMP-004")
     assert "QTE-2026-0013 (GBP, created 2026-06-15, valid until 2026-07-30, validity expired)" in s
     assert "valid until 2026-08-27, still valid today" in commercial.quotes_section("CMP-001")  # QTE-2026-0014, Draft
@@ -721,7 +721,7 @@ def test_commercial_prompt_is_about_the_users_company(monkeypatch):
 
 def test_every_agent_prompt_asks_for_the_users_language():
     # with one domain the agent's prompt is used alone: without this rule Italian questions got English answers
-    # ("Alarm AL062 is not listed in this machine's manual.", RESULTS.md section 24)
+    # ("Alarm AL062 is not listed in this machine's manual.")
     for prompt in (documentation.PROMPT, telemetry.PROMPT, commercial.PROMPT):
         assert "Reply in the same language as the user's question" in prompt
         assert prompt.index("Reply in the same language") < prompt.index("Answer ONLY")  # with the rules, before the data
@@ -876,7 +876,7 @@ def test_lubrication_rows_become_sentences():
 
 def test_machine_identity_reaches_every_profile(monkeypatch):
     # E13: PLC and software version (Machines) are machine identity, visible to every user of the company,
-    # also to a commercial user (USR-014) who may not see telemetry (section 29)
+    # also to a commercial user (USR-014) who may not see telemetry
     llm = RecordingLLM(responses=["documentation", "Software 2.3.1."])
     call_chat(monkeypatch, {**BODY, "user_id": "USR-014", "message": "Which software version does it have?"}, llm=llm)
     prompt = agent_prompt(llm)
@@ -890,7 +890,7 @@ def test_uptime_given_over_all_hours_and_productive_hours():
     assert "Uptime over the whole last 30 days (720 hours, producing or not): 21.0%; uptime in the 162 productive hours only: 93.5%." in s
 
 
-def test_pick_sections_from_this_manual_index(monkeypatch):
+def test_picked_sections_come_from_this_manual_index(monkeypatch):
     # "switch off" is not in the manual; the LLM picks "9.8 WORKING CYCLE STOP" from the index of THIS manual.
     # The table of contents chunk (same titles + dot leaders) is never returned, an invented title is ignored.
     toc = Document(page_content="9.8 WORKING CYCLE STOP ........ 126\n9.9 EMERGENCY STOP ........ 126\n10 MAINTENANCE ........ 130",
@@ -901,7 +901,8 @@ def test_pick_sections_from_this_manual_index(monkeypatch):
                      metadata={"doc": "15610_manual_EN.pdf", "page": 99, "serial": "15610"})
     monkeypatch.setattr(documentation, "vectorstore", lambda: fake_store(manual=[toc, stop, other]))
     llm = RecordingLLM(responses=["spegnere la macchina\nhow to stop the machine\n9.8 WORKING CYCLE STOP\n42 INVENTED TITLE"])
-    found = documentation.pick_sections(llm, "How do I switch off the machine?", "17478")
+    _, titles = documentation.pick_titles(llm, "How do I switch off the machine?", "17478")
+    found = documentation.section_chunks("17478", titles)
     assert [d.metadata["page"] for d in found] == [137]
     assert "9.9 EMERGENCY STOP" in llm.calls[0][0].content and "........" not in llm.calls[0][0].content
 
@@ -920,7 +921,7 @@ def test_picked_section_titles_are_never_streamed(monkeypatch):
 
 def test_every_revision_line_names_its_quote():
     # QTE-2025-0003 and QTE-2026-0011 both have a "rev 3" about turrets: without the quote id on the line the LLM
-    # gave the first one the 8% discount of the second (section 32)
+    # gave the first one the 8% discount of the second
     s = commercial.quotes_section("CMP-002")
     assert "  QTE-2025-0003 rev 3 2025-05-26 Rejected, discount 10%" in s
     assert "  QTE-2026-0011 rev 3 2026-05-06 Approved, discount 8%" in s
@@ -1032,7 +1033,7 @@ def test_quotes_ranked_by_total_and_orders_per_year():
     s = commercial.quotes_section("CMP-001")
     assert ("Quotes by net total of their current revision, highest first: QTE-2025-0001 45837.50 EUR; "
             "QTE-2025-0005 15927.40 EUR; QTE-2026-0009 15472.40 EUR; QTE-2026-0014 10950.00 EUR; QTE-2025-0008 7291.20 EUR.") in s
-    # a tie and the most recent approved revision, computed (section 50)
+    # a tie and the most recent approved revision, computed
     assert "Number of revisions per quote, most first: QTE-2025-0003 3; QTE-2026-0011 3;" in commercial.quotes_section("CMP-002")
     assert "Most recent revision with each status (by issue date): Approved: QTE-2026-0009 rev 2 (2026-02-11);" in s
     assert commercial.orders_section("CMP-003").startswith(
@@ -1055,7 +1056,7 @@ def test_item_lines_carry_the_quote_total_and_unresolved_alarms_are_counted():
            "(the quote has 3 item(s), net total 30500.00 EUR)" in s
     s = telemetry.alarms_section("MCH-0007")
     assert "Unresolved alarms: 14 (9 Acknowledged, 5 Open) - ALM-0177" in s
-    assert "Critical alarms (last 30 days): ALM-0186" in s  # critical ones listed by id (section 58)
+    assert "Critical alarms (last 30 days): ALM-0186" in s  # critical ones listed by id
 
 
 def test_technical_data_page_is_found(monkeypatch):
@@ -1090,7 +1091,7 @@ def test_ids_missing_a_leading_zero_are_fixed():
 
 
 def test_data_written_as_a_source_is_removed():
-    # "[Tickets still open ...: 1 - TCK-0032 ...]" looked like a citation of the manual (RESULTS.md section 74)
+    # "[Tickets still open ...: 1 - TCK-0032 ...]" looked like a citation of the manual
     from app.graph import fix_ids
     assert fix_ids("Ticket TCK-0032 in progress [Tickets still open (not Closed or Resolved): 1 - TCK-0032 (In progress)].") \
         == "Ticket TCK-0032 in progress."
@@ -1106,7 +1107,7 @@ def test_streamed_answer_drops_a_data_reference_split_across_tokens(monkeypatch)
     reply = "Ticket TCK-0032 [Tickets still open: 1 - TCK-0032] in progress [17478_manual_EN.pdf p.83]."
     llm = RecordingLLM(responses=["commercial", reply])  # commercial: one LLM call less than telemetry (no period)
     _, data = call_chat(monkeypatch, {**BODY, "user_id": "USR-011"}, llm=llm)
-    # the manual citation goes too: no manual page was given to this commercial answer (section 78)
+    # the manual citation goes too: no manual page was given to this commercial answer
     assert "".join(d["text"] for d in data if d["type"] == "token") == "Ticket TCK-0032 in progress."
 
 
@@ -1268,7 +1269,7 @@ def test_alarms_and_tickets_are_grouped_by_status_and_type():
 
 
 def test_anomalies_and_degradation():
-    # computed against the machine's own history (RESULTS.md section 79)
+    # computed against the machine's own history
     s = telemetry.anomalies_section("MCH-0001")
     assert "2026-07-29 to 2026-08-04: 128 productive hours, 34393 bph (86% of nominal)" in s
     assert "Performance degradation: none" in s
@@ -1281,7 +1282,7 @@ def test_anomalies_and_degradation():
 
 
 def test_nominal_line_never_contradicts_a_drop():
-    # "every week the same, not a degradation" was written also after a production drop (RESULTS.md section 80)
+    # "every week the same, not a degradation" was written also after a production drop
     stable = telemetry.nominal_line(1000, 1200, [1010, 995, 1000, 990], production_drop=False)
     assert stable.endswith("every week the same: the usual micro-stops, not a degradation.")
     for weekly, drop in (([1010, 995, 1000, 990], True), ([1100, 1050, 950, 900], False)):
@@ -1290,7 +1291,7 @@ def test_nominal_line_never_contradicts_a_drop():
 
 
 def test_overhaul_threshold_e8():
-    # E8: the note means the service hours passed the overhaul threshold; the 30-day hours are not the total (section 78)
+    # E8: the note means the service hours passed the overhaul threshold; the 30-day hours are not the total
     s = telemetry.service_hours_section("MCH-0007")
     assert "accumulated service hours since its delivery (2007-11-06) are not in the data" in s
     assert 'the note "overhaul threshold exceeded" (286 hours,' in s and "an overhaul is due" in s

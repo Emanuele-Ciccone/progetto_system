@@ -16,9 +16,9 @@ from app.access import query_one, query_all
 
 # "the manual often names things differently": "Non c'è un tasto o interruttore che toglie la corrente?" had the
 # "DOOR LOCK disconnecting knife switch" (p.72) in context and answered that the manual names no such switch
-# (RESULTS.md section 42; in section 36, with the page missing from the context, this rule had not helped)
+# (an earlier version, with the page missing from the context, had not been helped by this rule)
 # interval headings: "Ogni quanto devo scaricare la condensa?" had p.196 ("11.5.1.1 EVERY 40 WORKING HOURS ... Drain the
-# possible condensate") and answered that no interval is given (RESULTS.md section 44)
+# possible condensate") and answered that no interval is given
 PROMPT = """You are a technical assistant for AROL capping machines.
 Reply in the same language as the user's question: English question -> English answer, Italian question -> Italian answer.
 Answer ONLY from the manual excerpts and the platform data below. The manual often names things differently from the user: if an
@@ -75,7 +75,7 @@ def context(state) -> tuple[str, list]:
             shared = shared_row(rows, num)
             if shared:
                 # "shares the description and reset mode" + "report both" made the LLM invent a reset for AL021
-                # (row 20 has none in the PDF) taken from another row: give the text and nothing else (section 29)
+                # (row 20 has none in the PDF) taken from another row: give the text and nothing else
                 notes.append(f'Row {num} has no text of its own (merged cells in the PDF): its whole text is the one of '
                              f'row {shared[0]}: "{shared[1]}". Report only this text for AL{num:03d}; if it has no '
                              f'reset instruction, say that the manual gives none.')
@@ -87,8 +87,8 @@ def context(state) -> tuple[str, list]:
         elif num in asked_nums:
             notes.append(f"Alarm AL{num:03d} is not listed in this machine's manual.")
         else:
-            # only 17478 has an alarm table: for MCH-0001 the answer listed 26 codes "not listed in the manual"
-            # (RESULTS.md section 40). Codes the user did not name get one sentence in all.
+            # only 17478 has an alarm table: for MCH-0001 the answer listed 26 codes "not listed in the manual".
+            # Codes the user did not name get one sentence in all.
             unlisted_machine_codes = True
         seen = {d.page_content for d in exact}
         exact += [d for d in rows if d.page_content not in seen]  # e.g. AL019 and AL020 share one chunk
@@ -96,10 +96,10 @@ def context(state) -> tuple[str, list]:
         notes.append("In that table, rows without their own description share the DESCRIPTION and RESET MODE "
                      "of the nearest row above: report both.")
     if unlisted_machine_codes:
-        # written as a fact: as an instruction ("say so in one sentence…") it was copied into an answer (section 52)
+        # written as a fact: as an instruction ("say so in one sentence…") it was copied into an answer
         notes.append("None of this machine's other alarm codes is described in its manual.")
     if asked_nums - found_codes:
-        # "Alarm AL062 is not listed ..." was copied word for word in English to an Italian question (RESULTS.md section 26)
+        # "Alarm AL062 is not listed ..." was copied word for word in English to an Italian question
         notes.append("Tell the user which alarms are not listed, in the language of their question "
                      "(translate this note when the question is not in English).")
     note = " ".join(notes)  # with one alarm: the same note as before
@@ -114,12 +114,12 @@ def context(state) -> tuple[str, list]:
 
     # the note goes BEFORE the excerpts: small models follow instructions read before the data
     # the manual's cross-references ("as described in 4.4.8 ... page 18") use the printed page numbers: rewritten as
-    # PDF pages, the ones the viewer opens; the LLM cited "p.18" for the printed page (RESULTS.md section 50)
+    # PDF pages, the ones the viewer opens; the LLM cited "p.18" for the printed page
     offset = page_offset(serial)
     def pdf_pages(text: str) -> str:
         return text if offset is None else re.sub(r"\b(page)\s+(\d+)", lambda m: f"{m.group(1)} {int(m.group(2)) + offset}", text)
     def block(ds):
-        # the second chunk of a fault table has no heading: two of the five causes were given (RESULTS.md section 65)
+        # the second chunk of a fault table has no heading: two of the five causes were given
         def label(d):
             note = " (fault table: each fault is followed by ALL its causes with their remedies)" if d.metadata["page"] in tables else ""
             return f"[{d.metadata['doc']} p.{d.metadata['page']}]{note}"
@@ -129,23 +129,23 @@ def context(state) -> tuple[str, list]:
     rules = [d for d in docs if d.metadata.get("rule")]
     if rules:
         # apart from the excerpts: among them, "it is forbidden to work on moving components" ended up in answers about
-        # greasing the chuck or changing a lamp (RESULTS.md section 65)
+        # greasing the chuck or changing a lamp
         excerpts += ("\n\nProhibitions written in the manual. Use them only when the user asks whether something is allowed "
                      "or safe; for every other question ignore them:\n\n" + block(rules))
     # identity AFTER the excerpts and labelled: at the top it made the LLM list the whole alarm table, answer
-    # Italian questions in English and mix quote ids (RESULTS.md section 29)
+    # Italian questions in English and mix quote ids
     # only when the manual answers alone (identity questions are routed to documentation only): combined with the
-    # commercial section it made the LLM give a quote another quote's discount (com-latest-revision-e7, section 29)
+    # commercial section it made the LLM give a quote another quote's discount (com-latest-revision-e7)
     # now with every combination: "Che versione software ha questa macchina e quando è stata consegnata?" (documentation
-    # + commercial) got "the manual does not say"; the quote mix-up of section 29 is prevented by the quote id and the
-    # computed changes on every revision line (RESULTS.md section 40)
+    # + commercial) got "the manual does not say"; the quote mix-up above is prevented by the quote id and the
+    # computed changes on every revision line
     identity = machine_identity(state["machine_id"])
     if identity:
         # the questions it answers named: with 8 manual excerpts and no answer in them, "Which software version does this
-        # machine run?" got "the excerpts do not contain the answer" (RESULTS.md section 44)
+        # machine run?" got "the excerpts do not contain the answer"
         excerpts += (f"\n\nPlatform data about this machine (not from the manual). It answers questions about the machine's "
                      f"model, serial number, configuration, control / PLC, software version and delivery date:\n{identity}")
-        # read last, so it beats the English text just above when the manual has no answer (section 29)
+        # read last, so it beats the English text just above when the manual has no answer
         excerpts += "\n\nReply in the same language as the user's question."
     # none of the alarms asked about is in this manual: no page to offer
     sources = [] if asked and not found_codes & {n for n, _ in asked} else docs
@@ -174,13 +174,13 @@ def language(question: str) -> str | None:
 
 # Line 1 (the action as an Italian infinitive) comes before the English query: asked for the query directly, with the
 # long list of titles (many "START UP") in view, gemma4 wrote "How to turn on the machine" for "Come spengo la
-# macchina?"; writing "spegnere la macchina" first fixes the verb (RESULTS.md section 35).
+# macchina?"; writing "spegnere la macchina" first fixes the verb.
 # "already installed and in use": "How do I disconnect the power supply?" picked the installation chapter
-# ("8.9 ELECTRICAL CONNECTION") instead of the maintenance procedures (RESULTS.md section 37).
+# ("8.9 ELECTRICAL CONNECTION") instead of the maintenance procedures.
 # "For a fault, describe the fault": for "Le bottiglie si rompono durante la tappatura" the query was a guessed
-# cause, "check closing head adjustment" (RESULTS.md section 39). "Keep the user's key words, translated": "posso
-# prendere la scossa?" became "is the machine safe to touch", without "electric shock" (RESULTS.md section 40).
-# Line 3, the manual's wording: "grease the turret" -> "turret lubrication" (RESULTS.md section 41).
+# cause, "check closing head adjustment". "Keep the user's key words, translated": "posso
+# prendere la scossa?" became "is the machine safe to touch", without "electric shock".
+# Line 3, the manual's wording: "grease the turret" -> "turret lubrication".
 PICK_PROMPT = """Below are the section titles of the use and maintenance manual of this machine. The machine is already
 installed and in use: the user is an operator or a maintenance technician working on it.
 Line 1: what the user wants to do or know, as an Italian verb in the infinitive and its object
@@ -218,8 +218,8 @@ def pick_titles(llm, question: str, serial: str) -> tuple[str, list[str]]:
     """(English search query, titles of at most 3 sections) that the LLM picks from this machine's manual index.
 
     The operator's words ("switch off", "si arresta") are not the manual's ("WORKING CYCLE STOP"): neither
-    vectors nor BM25 bridge them, the index does (RESULTS.md section 31). The same call writes an English query
-    for the search (section 32). Only the manual of the user's machine.
+    vectors nor BM25 bridge them, the index does. The same call writes an English query
+    for the search. Only the manual of the user's machine.
     Runs in its own graph node: its tokens must never be streamed to the user.
     """
     titles, _ = manual_sections(serial)
@@ -229,8 +229,8 @@ def pick_titles(llm, question: str, serial: str) -> tuple[str, list[str]]:
     lines = [line.strip() for line in reply.splitlines() if line.strip()]
     known = {norm(t).strip(): t for t in titles}
     free = [l for l in lines if norm(l).strip() not in known and l != "NONE"]  # action, query, manual wording
-    # lines 2 and 3 searched together: the user's words and the manual's ("grease" + "lubrication", RESULTS.md
-    # section 41; a hand-written synonym list did the same and was removed: it only covered the cases seen)
+    # lines 2 and 3 searched together: the user's words and the manual's ("grease" + "lubrication";
+    # a hand-written synonym list did the same and was removed: it only covered the cases seen)
     query = " ".join(free[1:3]) if len(free) > 1 else (free[0] if free else "")
     picked = [known[norm(l).strip()] for l in lines if norm(l).strip() in known]  # never a title the LLM invented
     return query, picked[:3]
@@ -249,7 +249,7 @@ def page_list(serial: str) -> str:
     """One line per page of this manual: "152: Why aren't the caps coming out of the sorter? ..." (app.summarize)."""
     pages = json.loads(SUMMARIES.read_text()).get(serial, {}) if SUMMARIES.exists() else {}
     def some(lines):
-        # 4 lines taken along the page: the first 4 covered only its first chunk (p.50, RESULTS.md section 65)
+        # 4 lines taken along the page: the first 4 covered only its first chunk (p.50)
         return " ".join(lines[i] for i in sorted({0, min(1, len(lines) - 1), len(lines) // 2, len(lines) - 1}))
     return "\n".join(f"{p}: {some(lines)}" for p, lines in sorted(pages.items(), key=lambda x: int(x[0])) if lines)
 
@@ -259,7 +259,7 @@ def pick_pages(llm, question: str, serial: str, limit: int = 3) -> list[int]:
 
     The titles say little ("9.5 EMPTYING OF THE CAPS DISTRIBUTION SYSTEM") and the fault tables have none: "i tappi non
     scendono" never reached p.152. With these pages added, the right page reaches the context in 107 questions out of
-    107, 96 without (RESULTS.md section 65).
+    107, 96 without.
     """
     pages = page_list(serial)
     if not pages:
@@ -288,7 +288,7 @@ def section_chunks(serial: str, titles: list[str]) -> list[Document]:
         if hit is None:
             continue
         found.append(chunks[hit])
-        # heading at the very end of its chunk: the section text is in the next one (RESULTS.md section 50)
+        # heading at the very end of its chunk: the section text is in the next one
         heading = next(m for m in HEADING.finditer(chunks[hit].page_content) if norm(m.group(1)).strip() == key)
         if len(chunks[hit].page_content) - heading.end() < 80 and hit + 1 < len(chunks) and chunks[hit + 1] not in found:
             found.append(chunks[hit + 1])
@@ -314,8 +314,8 @@ def continuation(serial: str, titles: list[str], pages: list[int] = (), limit: i
     """The rest of the first picked section and of the first picked page when their text goes on in the next chunks.
 
     "How do I adjust the belt of the head rotation motor?" stopped at p.131: p.132 says to tighten the bolts and put
-    the casing back, and only the first chunk of a section was in the context (RESULTS.md section 62). The same for a page
-    chosen from the list: the timing of the star-wheel (p.250) ends on p.251, with the bolt to tighten (section 65).
+    the casing back, and only the first chunk of a section was in the context. The same for a page
+    chosen from the list: the timing of the star-wheel (p.250) ends on p.251, with the bolt to tighten.
     """
     out = []
     first = section_chunks(serial, titles[:1])
@@ -326,7 +326,7 @@ def continuation(serial: str, titles: list[str], pages: list[int] = (), limit: i
             out += following(serial, first[-1], limit)
     chunks = page_chunks(serial, list(pages[:1]))
     if chunks:
-        # 3 pages: the height adjustment of the 17203 goes from p.45 to p.48, where the screws are locked again (section 67)
+        # 3 pages: the height adjustment of the 17203 goes from p.45 to p.48, where the screws are locked again
         out += [d for d in following(serial, chunks[-1], 3) if d.page_content not in {x.page_content for x in out}]
     return out
 
@@ -355,7 +355,7 @@ def technical_data(serial: str) -> Document | None:
     a manual without one (the Closys manuals).
 
     Many short questions are answered there ("which way does it rotate?", "how much power?") and the search missed it:
-    "In che senso ruota questa macchina?" was read as "understand the production cycle" (RESULTS.md section 46).
+    "In che senso ruota questa macchina?" was read as "understand the production cycle".
     """
     _, chunks = manual_sections(serial)
     hits = [d for d in chunks if all(re.search(w, d.page_content, re.I) for w in ("pitch diameter", "direction of rotation", "weight"))]
@@ -366,7 +366,7 @@ def references(serial: str, sections: list[Document], limit: int = 2) -> list[Do
     """Pages the picked sections send the reader to ("see the table page 12"), at most `limit`.
 
     "8.8 PNEUMATIC CONNECTION" (p.67) only says "see the table page 12": the air pressure is in the technical data
-    at printed page 12 = PDF page 23, which the search did not bring (RESULTS.md section 37).
+    at printed page 12 = PDF page 23, which the search did not bring.
     """
     offset = page_offset(serial) if sections else None
     if offset is None:
@@ -419,10 +419,10 @@ def prohibitions(question: str, query: str, serial: str, limit: int = 3) -> list
     """The prohibitions of the manual closest to the question and to its English query, one sentence each.
 
     "Can I do maintenance on moving parts?" got "yes": the search brings the procedures, not the line that forbids it
-    (p.50, p.31: RESULTS.md section 60). Compared with single sentences: with whole pages p.31 ("prohibition to extinguish
+    (p.50, p.31). Compared with single sentences: with whole pages p.31 ("prohibition to extinguish
     fires with water") reached the context only for some wordings of the query, 1 answer out of 5. Compared with the
     question too: the query changes at every run, and "fire suppression on the closing machine" brought the rules that
-    name the closing machine instead (section 62).
+    name the closing machine instead.
     """
     rules = prohibition_rules(serial)
     if not rules:
@@ -433,12 +433,8 @@ def prohibitions(question: str, query: str, serial: str, limit: int = 3) -> list
     return [d for d, v in sorted(rules, key=lambda r: -sum(cosine(a, r[1]) for a in asked))[:limit]]
 
 
-def pick_sections(llm, question: str, serial: str) -> list[Document]:
-    return section_chunks(serial, pick_titles(llm, question, serial)[1])
-
-
 # search results always in the context besides the picked sections: with 4, p.49 (5th result) was left out for
-# "How do I disconnect the power supply of the machine?" (RESULTS.md section 38). At most 3 + 5 + 2 references =
+# "How do I disconnect the power supply of the machine?". At most 3 + 5 + 2 references =
 # 10 chunks; the longest answer prompt of the eval is 5721 tokens, under LLM_NUM_CTX.
 SEARCH_SLOTS = 5
 
@@ -448,11 +444,11 @@ def retrieve(question: str, serial: str, titles: list[str], query: str = "", pag
 
     The search uses the question and, when the pick call wrote one, its English query (fused by RRF). With picked
     sections the context holds them plus SEARCH_SLOTS search results, so the sections do not push the best results out: p.49
-    ("door disconnecting switch") was found by the search and then dropped (RESULTS.md section 32).
+    ("door disconnecting switch") was found by the search and then dropped.
     """
     if query and language(question) == "Italian":
         # the manuals are English: the Italian question's own search only pushed the English query's results down
-        # (p.151 from 4th to 8th for "Le bottiglie si rompono durante la tappatura", RESULTS.md section 39)
+        # (p.151 from 4th to 8th for "Le bottiglie si rompono durante la tappatura")
         found = search(query, serial, k=8)
     else:
         found = search(question, serial, k=8)
@@ -460,22 +456,22 @@ def retrieve(question: str, serial: str, titles: list[str], query: str = "", pag
             found = fuse([found, search(query, serial, k=8)], k=8)
     sections = section_chunks(serial, titles)
     # always SEARCH_SLOTS search results besides the picked sections: with 6 slots in all only the top 3 results
-    # entered, and p.49 (4th-5th) was left out for "Is there a switch that cuts the power..." (RESULTS.md section 36)
+    # entered, and p.49 (4th-5th) was left out for "Is there a switch that cuts the power..."
     # no section picked: their 3 slots go to the search (8 results), the context never exceeds 3 + SEARCH_SLOTS.
-    # "Ogni quanto devo scaricare la condensa dell'aria?" (NONE picked) had its page 8th (RESULTS.md section 44)
+    # "Ogni quanto devo scaricare la condensa dell'aria?" (NONE picked) had its page 8th
     docs = with_sections(sections, found, k=(len(sections) or 3) + SEARCH_SLOTS)
-    # last: put after their section they pushed the search results down (MRR 0.61 -> 0.59, section 37)
+    # last: put after their section they pushed the search results down (MRR 0.61 -> 0.59)
     docs += [d for d in references(serial, sections) if d.page_content not in {x.page_content for x in docs}]
-    # the pages chosen from the page list, after the search results (RESULTS.md section 65)
+    # the pages chosen from the page list, after the search results
     docs += [d for d in page_chunks(serial, pages) if d.page_content not in {x.page_content for x in docs}]
     for d in continuation(serial, titles, pages):
         if d.page_content in {x.page_content for x in docs}:
             docs = [x for x in docs if x.page_content != d.page_content]
-        # right after the page it continues: at the end of the context p.251 was not read as the end of p.250 (section 65)
+        # right after the page it continues: at the end of the context p.251 was not read as the end of p.250
         before = [i for i, x in enumerate(docs) if x.metadata["page"] == d.metadata["page"] - 1 and not x.metadata.get("rule")]
         docs.insert(before[-1] + 1 if before else len(docs), d)
     # always, also when their page is already in the context: the rule of p.153 ("do not use water") was read between
-    # "water at 35 °C" of p.55 and lost (RESULTS.md section 65)
+    # "water at 35 °C" of p.55 and lost
     return docs + [Document(page_content=d.page_content, metadata={**d.metadata, "rule": True})
                    for d in prohibitions(question, query, serial)]
 
@@ -494,7 +490,7 @@ def with_sections(sections: list[Document], docs: list[Document], k: int = 4) ->
     """Picked section chunks and search results taken in turn (section, result, section, ...), no duplicates, k in all.
 
     All sections first pushed the best search result out (p.49 for "how do I make the machine safe"): taking them in
-    turn keeps both (hit@4 0.93, MRR 0.66 against 0.63 with the sections first, RESULTS.md section 31).
+    turn keeps both (hit@4 0.93, MRR 0.66 against 0.63 with the sections first).
     """
     out, seen = [], set()
     for pair in zip(sections + [None] * len(docs), docs + [None] * len(sections)):
@@ -509,7 +505,7 @@ def machine_identity(machine_id: str) -> str:
     """Machine identity (Machines + MachineModels): visible to every user of the owning company, like the manual.
 
     PLC family and software version (E13) never reached the LLM, and "which software version?" asked by a
-    commercial user went to telemetry and was refused (RESULTS.md section 29).
+    commercial user went to telemetry and was refused.
     """
     m = query_one(
         "SELECT m.machineId, m.serialNumber, mm.modelCode, mm.description, m.deliveryDate, m.plantLocation, "
@@ -528,7 +524,7 @@ def cited_sources(docs, answer: str) -> list[dict]:
     """Pages to offer as sources: only the ones the answer cites, none if it cites none.
 
     It used to offer all found pages when the answer cited none, so "the manual does not say how to switch
-    off the machine" came with four unrelated pages (RESULTS.md section 23).
+    off the machine" came with four unrelated pages.
     """
     # "[... p.140, 141]" cites both pages: the second used to be lost
     cited = {int(n) for group in re.findall(r"pp?\.\s*(\d+(?:\s*[,\-–]\s*\d+)*)", answer) for n in re.findall(r"\d+", group)}
@@ -593,7 +589,7 @@ def stem(word: str) -> str:
 
 
 def keywords(text: str) -> list[str]:
-    # stemmed: BM25 compared exact words, so "switching off" never met "switched off" (RESULTS.md section 37)
+    # stemmed: BM25 compared exact words, so "switching off" never met "switched off"
     return [stem(w) for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOPWORDS and len(w) > 1]
 
 
@@ -618,12 +614,12 @@ def bm25_rank(query: str, chunks: list[Document], k1: float = 1.5, b: float = 0.
 def search(q: str, serial: str, k: int = 4) -> list[Document]:
     """Hybrid search in one machine's manual: vector and BM25 lists of 4k chunks, fused with reciprocal rank fusion.
 
-    Vectors alone missed "How do I stop the machine?" (p.137 "Press the red STOP button"): RESULTS.md section 23.
+    Vectors alone missed "How do I stop the machine?" (p.137 "Press the red STOP button").
     """
     store = vectorstore()
-    # table of contents never returned: "7 HOW TO ORDER SPARE PARTS ....... 40" made the LLM cite "p.40" (RESULTS.md section 44)
+    # table of contents never returned: "7 HOW TO ORDER SPARE PARTS ....... 40" made the LLM cite "p.40"
     # 4k per list, not 2k: with 16 each, "how to store the machine for a long time" lost p.224 ("If the closing machine
-    # is not used for a long time, lubricate it again"), found in both lists further down (RESULTS.md section 58)
+    # is not used for a long time, lubricate it again"), found in both lists further down
     depth = 4 * k
     vector = [d for d in store.similarity_search(q, k=depth + k, filter={"serial": serial}) if not is_toc(d.page_content)][:depth]
     r = store.get(where={"serial": serial})
@@ -636,7 +632,7 @@ def search(q: str, serial: str, k: int = 4) -> list[Document]:
             fused[d.page_content] += 1 / (60 + rank + 1)  # RRF, the usual constant 60
             best.setdefault(d.page_content, d)
     # at most 2 chunks per page: the 7 one-row chunks of the lubrication point list filled 7 places out of 8 and the
-    # table with the temperature of the lubricants stayed out (RESULTS.md section 65)
+    # table with the temperature of the lubricants stayed out
     top, per_page = [], Counter()
     for text, _ in fused.most_common():
         page = best[text].metadata.get("page")
@@ -645,7 +641,7 @@ def search(q: str, serial: str, k: int = 4) -> list[Document]:
             top.append(best[text])
     top = top[:k]
     # the 2 best exact-word matches always kept: "Drain the possible condensate" (p.196, BM25 2nd, not in the vector
-    # list) was 9th after the fusion, under pages found by both lists (RESULTS.md section 44)
+    # list) was 9th after the fusion, under pages found by both lists
     missing = [d for d in lists[1][:2] if d.page_content not in {t.page_content for t in top}]
     return top[: k - len(missing)] + missing
 

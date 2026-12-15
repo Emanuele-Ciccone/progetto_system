@@ -16,7 +16,7 @@ Rules and API: docs/API_CONTRACT.md.
     gateway/         sessions, users, proxy, QR, manuals
     orchestrator/    agents, routing, access control, SSE API
     scripts/         shared tools (DB build)
-    docs/            API contract and shared conventions
+    docs/            documentation, API contract, plots
     data/            generated files (DB, vector index), not committed
     Project-Q2-DataBase/   AROL dataset, not committed
 
@@ -85,7 +85,7 @@ is in use. Each script calls the real models, without the gateway. Run from `orc
     uv run --env-file .env python -m app.eval_router <name>                   # 35 questions: domains chosen by the router
     uv run --env-file .env python -m app.eval_retrieval <name> [k]            # 33 questions: manual pages found
     uv run --env-file .env python -m app.eval_stale_history <name>            # follow-up questions and chat memory
-    uv run python -m app.plot_eval <name> [<name> ...]                        # plots of answer runs, in eval/plots/
+    PYTHONPATH=. uv run python eval/find_pages.py <serial> <word> [<word> ...]  # candidate pages for a new retrieval question
 
 `<name>` labels the run. `eval_answers` can repeat every question: add the number of repeats
 after the file name. To try another model: `LLM_MODEL=ollama:<model> uv run --env-file .env python -m app.eval_answers <name>`.

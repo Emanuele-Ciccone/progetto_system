@@ -71,12 +71,12 @@ def quotes_section(company_id: str) -> str:
         for number, status, issued, discount, summary, total in revs:
             net = f"net total {total:.2f} {currency}" if total is not None else "no lines"
             # the quote id on every revision line: two quotes had a "rev 3" about turrets, and the LLM gave
-            # QTE-2025-0003 the 8% discount of QTE-2026-0011 rev 3 (RESULTS.md section 32)
+            # QTE-2025-0003 the 8% discount of QTE-2026-0011 rev 3
             line = f"  {quote_id} rev {number} {issued} {status}, discount {discount:.0%} (already in the prices), {net}: "
             if prev:
                 # what changed, computed here: asked "what changed" the LLM added the summary of the other turret
                 # quote. The summary stays inside the changes: with the numbers after it, the answer listed only the
-                # numbers and lost "declined by the customer" (RESULTS.md section 37)
+                # numbers and lost "declined by the customer"
                 line += f"changes from rev {prev[0]}: {summary}; discount {prev[1]:.0%} -> {discount:.0%}"
                 if prev[2] is not None and total is not None:
                     line += f", net total {prev[2]:.2f} -> {total:.2f} {currency}"
@@ -85,25 +85,25 @@ def quotes_section(company_id: str) -> str:
             lines.append(line)
             prev = (number, discount, total)
     # "which is our most expensive quote?" got QTE-2026-0009 (15472.40) instead of QTE-2025-0001 (45837.50): the LLM
-    # compares numbers badly, so the order is computed here (RESULTS.md section 40)
+    # compares numbers badly, so the order is computed here
     ranked = sorted(((revs[-1][5], q[0], q[3]) for q in quotes if (revs := by_quote.get(q[0])) and revs[-1][5] is not None),
                     reverse=True)
     lines.append("Quotes by net total of their current revision, highest first: "
                  + "; ".join(f"{qid} {total:.2f} {cur}" for total, qid, cur in ranked) + ".")
     # computed too: "which quote had the most revisions?" missed a tie, "the most recent approved quote" got an older one
-    # (dates compared by the LLM, RESULTS.md section 50)
+    # (dates compared by the LLM)
     counts = sorted(((len(revs), qid) for qid, revs in by_quote.items()), key=lambda c: (-c[0], c[1]))
-    # "which quote is valid until the end of August?" got one of August 2025, expired (RESULTS.md section 52)
+    # "which quote is valid until the end of August?" got one of August 2025, expired
     valid = [f"{q[0]} (valid until {q[2]})" for q in quotes if q[2] >= TODAY]
     lines.append("Quotes still valid today: " + ("; ".join(valid) if valid else "none") + ".")
-    # "a quote still to be decided?" got "none": QTE-2026-0013 was still Submitted, with its validity expired (section 62)
+    # "a quote still to be decided?" got "none": QTE-2026-0013 was still Submitted, with its validity expired
     waiting = [f"{q[0]} (valid until {q[2]}{', validity expired' if q[2] < TODAY else ''})" for q in quotes
                if (revs := by_quote.get(q[0])) and revs[-1][1] == "Submitted"]
     lines.append("Quotes waiting for the customer's decision (current revision Submitted): " + ("; ".join(waiting) or "none") + ".")
-    # "the highest discount we got?" got "not available" (RESULTS.md section 56)
+    # "the highest discount we got?" got "not available"
     discounts = sorted(((rev[3], qid, rev[0]) for qid, revs in by_quote.items() for rev in revs if rev[3]), reverse=True)
     # the money too: "how much did the discount save?" got only the percentage. The prices are already discounted, so the
-    # saving is net / (1 - discount) * discount (RESULTS.md section 67)
+    # saving is net / (1 - discount) * discount
     def saving(qid, number):
         rev = next(r for r in by_quote[qid] if r[0] == number)
         cur = next(q[3] for q in quotes if q[0] == qid)
@@ -144,7 +144,7 @@ def quote_lines_section(company_id: str) -> str:
     for quote_id, revision, machine_id, price, description, currency in rows:
         # E1: lines of a new machine not installed yet have no machineId
         target = f"for {machine_id}" if machine_id else "not tied to an installed machine"
-        # the quote total on every item: "what does the HMI upgrade quote cost?" got only the item price (section 44)
+        # the quote total on every item: "what does the HMI upgrade quote cost?" got only the item price
         n, total = totals[quote_id]
         lines.append(f"  {quote_id} rev {revision}: {description} - {price:.2f} {currency}, {target} "
                      f"(the quote has {n} item(s), net total {total:.2f} {currency})")
@@ -175,7 +175,7 @@ def orders_section(company_id: str) -> str:
     ):
         fulfilment.setdefault(order_id, []).append(f"{status} {count}")
 
-    # "how much did maintenance cost last year?" got the purchase-price sentence (RESULTS.md section 40): totals per
+    # "how much did maintenance cost last year?" got the purchase-price sentence: totals per
     # year of the order date, computed here
     years = {}
     for o in orders:
@@ -184,7 +184,7 @@ def orders_section(company_id: str) -> str:
         y[1] += o[9] or 0
     lines = [f"Orders: {len(orders)}. Per year of the order date: "
              + "; ".join(f"{y}: {n} order(s), net total {t:.2f} {cur}" for (y, cur), (n, t) in sorted(years.items())) + "."]
-    # "how many orders and how many delivered?" listed the delivered lines and no longer said 3 of 3 (RESULTS.md section 62)
+    # "how many orders and how many delivered?" listed the delivered lines and no longer said 3 of 3
     done = [o[0] for o in orders if o[6] in ("Delivered", "Installed")]
     lines.append(f"Orders delivered or installed: {len(done)} of {len(orders)}" + (f" ({', '.join(done)})" if done else "") + ".")
     for order_id, quote_id, status, ordered, valid_until, delivery, shipment, currency, revision, total in orders:

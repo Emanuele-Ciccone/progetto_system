@@ -53,11 +53,11 @@ SCENARIOS = [
      "facts": [["porta in questione", "door in question"]], "must_not": ["non fornisce una descrizione specifica"]},
     {"id": "open-alarms-changed", "history": [OPEN_Q, STALE_NO_OPEN], "q": OPEN_Q,
      "facts": [["ALM-0124"], ["ALM-0126"]], "must_not": ["non ci sono allarmi aperti"]},
-    # not a stale answer: a correct one that also names the open alarms; "li" must stay ALL the alarms (section 29)
+    # not a stale answer: a correct one that also names the open alarms; "li" must stay ALL the alarms
     {"id": "followup-pronoun-li", "history": [HAD_Q, HAD_A], "q": "E come li risolvo?",
      "facts": [["AL074"], ["AL083"], ["AL086"]], "must_not": []},
     # a clear question after a quote answer naming the company: "the machine" became "the machine Farmaceutica del
-    # Ebro S.L. (CMP-003)" and the manual was not found (section 75)
+    # Ebro S.L. (CMP-003)" and the manual was not found
     {"id": "clear-after-company-name", "history": [QUOTES_Q, QUOTES_A], "q": "Voglio una lista puntata delle caratteristiche della macchina",
      "facts": [["288"]], "must_not": ["Farmaceutica", "non sono in grado"]},
 ]

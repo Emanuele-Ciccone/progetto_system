@@ -56,7 +56,7 @@ class Period(BaseModel):
 
 def pick_period(llm, question: str, machine_id: str) -> tuple[str, str] | None:
     """(first day, last day) the question asks about, or None. The LLM only reads the words; dates and sums are done in the
-    code: "how many alarms between July 27 and July 31?" got 11, 12, 16, 17 for 18 (RESULTS.md section 71)."""
+    code: "how many alarms between July 27 and July 31?" got 11, 12, 16, 17 for 18."""
     today, day = date.fromisoformat(TODAY), timedelta(days=1)
     yesterday = today - day
     prompt = PERIOD_PROMPT.format(weekday=today.strftime("%A"), today=TODAY, yesterday=yesterday)
@@ -93,7 +93,7 @@ def context(state) -> tuple[str, list]:
 
 def overhaul_quotes(state) -> str:
     """E8 across domains, only for a user who may see quotes: the overhaul offered for a machine past its threshold
-    ("is an overhaul needed? is there a quote?" did not say the threshold was passed, RESULTS.md section 78)."""
+    ("is an overhaul needed? is there a quote?" did not say the threshold was passed)."""
     machine_id = state["machine_id"]
     if not can_access(state.get("visibility", ""), "commercial"):
         return ""
@@ -134,11 +134,11 @@ def status_section(machine_id: str) -> str:
     hours_all, kwh_all, uptime_all, temp_all, temp_max, temp_min = query_one(
         "SELECT COUNT(*), SUM(energyKwh), AVG(uptimePercentage), AVG(temperatureC), MAX(temperatureC), MIN(temperatureC) "
         "FROM TelemetrySnapshots WHERE machineId = ?", machine_id)
-    # "uptime over the last 30 days?" got 93.5% (productive hours only, E9): give both, each with its meaning (section 29)
+    # "uptime over the last 30 days?" got 93.5% (productive hours only, E9): give both, each with its meaning
     lines.append(f"Uptime over the whole last 30 days ({hours_all} hours, producing or not): {round(uptime_all, 1)}%; "
                  f"uptime in the {n} productive hours only: {round(uptime, 1)}%.")
-    # "average temperature of the last month?" got "not in the data": only the productive-hours mean was given (section 44)
-    # "the highest temperature?" got the average (section 65)
+    # "average temperature of the last month?" got "not in the data": only the productive-hours mean was given
+    # "the highest temperature?" got the average
     lines.append(f"Temperature: average {round(temp_all, 1)} °C over the whole last 30 days, {round(temp, 1)} °C in the "
                  f"{n} productive hours only, {last[3]} °C in the last hour; highest {temp_max} °C, lowest {temp_min} °C.")
     lines.append(f"Energy in the whole last 30 days ({hours_all} hours, producing or not): {round(kwh_all, 1)} kWh "
@@ -152,7 +152,7 @@ def status_section(machine_id: str) -> str:
         "WHERE machineId = ? GROUP BY 1 ORDER BY 1 DESC LIMIT 7",
         machine_id,
     )
-    # "yesterday" marked: "how many pieces yesterday?" got the figure of 2026-08-02 instead of 08-04 (RESULTS.md section 54)
+    # "yesterday" marked: "how many pieces yesterday?" got the figure of 2026-08-02 instead of 08-04
     yesterday = (date.fromisoformat(TODAY) - timedelta(days=1)).isoformat()
     # hours of size change / maintenance / alarm per day: "was there a format change last week?" had no daily status
     def other(sc, mt, al):
@@ -185,7 +185,7 @@ def alarms_section(machine_id: str) -> str:
     last = query_one("SELECT alarmId, timestamp, alarmCode, severity, alarmStatus FROM Alarms "
                      "WHERE machineId = ? ORDER BY timestamp DESC LIMIT 1", machine_id)
     lines.append("Most recent alarm: {} {} {} ({}, {}).".format(*last))
-    # "how many alarms in July?" got the 30-day total: resolved alarms had no date (RESULTS.md section 70).
+    # "how many alarms in July?" got the 30-day total: resolved alarms had no date.
     # with the ids: without them the answer made ids out of the codes ("ALM-0034_CAPS_STORAGE_TANK_OVERLOAD")
     first_day = first_day_of(machine_id)
     today = date.fromisoformat(TODAY)
@@ -227,7 +227,7 @@ def alarms_section(machine_id: str) -> str:
         machine_id,
     )
     if open_alarms:
-        # per code: "is one AL086 still open?" listed 3, one of them resolved (RESULTS.md section 62). On its own line, the
+        # per code: "is one AL086 still open?" listed 3, one of them resolved. On its own line, the
         # id and the code apart: "AL024" was mixed up with ALM-0024, an AL086 alarm
         per_code = {}
         for alarm_id, _, code, _, status in open_alarms:
@@ -235,18 +235,18 @@ def alarms_section(machine_id: str) -> str:
         lines.append("Unresolved alarms per alarm code: "
                      + "; ".join(f"{code}: {len(ids)} ({', '.join(ids)})" for code, ids in sorted(per_code.items()))
                      + ". Any other code: 0.")
-        # the count written here: asked "are there open alarms?" the LLM said 13 for 14 (RESULTS.md section 44)
-        # counted by status too: "how many acknowledged but not resolved?" got 11 for 9 (RESULTS.md section 58)
+        # the count written here: asked "are there open alarms?" the LLM said 13 for 14
+        # counted by status too: "how many acknowledged but not resolved?" got 11 for 9
         by_status = Counter(a[4] for a in open_alarms)
         lines.append(f"Unresolved alarms: {len(open_alarms)} ("
                      + ", ".join(f"{n} {st}" for st, n in sorted(by_status.items())) + ") - " + "; ".join(
             f"{alarm_id} {ts} {code} ({severity}, {status})" for alarm_id, ts, code, severity, status in open_alarms
         ) + ".")
         # "open and not acknowledged?" got all the 11 unresolved ones. Only the ids: with two full lists the answer
-        # counted 2 and listed 4, and made up ids of resolved alarms (RESULTS.md section 66)
+        # counted 2 and listed 4, and made up ids of resolved alarms
         lines.append("Unresolved alarms by status: " + "; ".join(
             f"{st}: " + ", ".join(a[0] for a in open_alarms if a[4] == st) for st in sorted(by_status)) + ".")
-        # "which critical alarms are not resolved?" got 2 of 3 (section 66)
+        # "which critical alarms are not resolved?" got 2 of 3
         severities = Counter(a[3] for a in open_alarms)
         lines.append("Unresolved alarms by severity: " + "; ".join(
             f"{sev} {n}: " + ", ".join(f"{a[0]} {a[2]}" for a in open_alarms if a[3] == sev)
@@ -277,10 +277,10 @@ def period_line(machine_id: str, period: tuple[str, str] | None) -> str:
     days = (date.fromisoformat(end) - date.fromisoformat(start)).days + 1
     # "the first two weeks of July?" got "no data": said that the part with data is the answer
     note = f" The days before {first_day} have no data: give this total and say it starts on {first_day}." if period[0] < first_day else ""
-    # "how many alarms before July 20?" (from the first day of data) got "no data" with the details line above (section 76)
+    # "how many alarms before July 20?" (from the first day of data) got "no data" with the details line above
     note = note or (f" The data starts on {first_day}: this is the answer." if start == first_day else "")
     # those of the period only: "which of yesterday's are still open?" got all the 11 unresolved ones, "which of July's
-    # were critical or high?" missed the resolved High ones (RESULTS.md section 76)
+    # were critical or high?" missed the resolved High ones
     open_ = [f"{a} ({st})" for a, _, st in alarms if st != "Resolved"]
     by_sev = {sev: [a for a, s, _ in alarms if s == sev] for sev in ("Critical", "High", "Medium", "Low")}
     tickets = query_all("SELECT ticketId, ticketStatus FROM MaintenanceTickets WHERE machineId = ? AND createdDate BETWEEN ? AND ? "
@@ -300,8 +300,8 @@ def anomalies_section(machine_id: str) -> str:
     """Anomalies and performance degradation, computed here against the machine's own history and nominal rate.
 
     The LLM had only 30-day totals and the last 7 days: "has performance degraded?" got "no specific information",
-    "sudden production drops?" got "none", "energy per piece vs the previous weeks?" got "not in the data"
-    (RESULTS.md section 79). Other companies' machines are never used as a reference.
+    "sudden production drops?" got "none", "energy per piece vs the previous weeks?" got "not in the data".
+    Other companies' machines are never used as a reference.
     """
     rows = query_all("SELECT timestamp, productionRateBph, temperatureC, energyKwh, alarmCount, healthNote "
                      "FROM TelemetrySnapshots WHERE machineId = ? ORDER BY timestamp", machine_id)
@@ -387,7 +387,7 @@ def anomalies_section(machine_id: str) -> str:
 
 def nominal_line(mean: float, nominal: int, weekly_bph: list[float], production_drop: bool) -> str:
     """Production against the nominal rate. "Every week the same, not a degradation" only when it is true: written always,
-    it contradicted a production drop found just above (RESULTS.md section 80)."""
+    it contradicted a production drop found just above."""
     line = f"In productive hours the machine makes on average {round(mean)} bph, {round(100 * mean / nominal)}% of its nominal {nominal} bph"
     stable = bool(weekly_bph) and (max(weekly_bph) - min(weekly_bph)) / mean <= 0.05
     if stable and not production_drop:
@@ -397,11 +397,11 @@ def nominal_line(mean: float, nominal: int, weekly_bph: list[float], production_
 
 def service_hours_section(machine_id: str) -> str:
     """E8: what the data says about the service hours and the overhaul threshold. Its own section after the tickets:
-    inside the status section "how many AL024 are unresolved?" got 2 for 1 (RESULTS.md section 78)."""
+    inside the status section "how many AL024 are unresolved?" got 2 for 1."""
     hours_all, n = query_one("SELECT COUNT(*), SUM(productionRateBph > 0) FROM TelemetrySnapshots WHERE machineId = ?", machine_id)
     out = []
     # E8. "has it passed a maintenance threshold of the manual?" got "183 productive hours: the 12000 h one not yet reached",
-    # and "how many service hours?" got the 720 hours of the data (RESULTS.md section 78)
+    # and "how many service hours?" got the 720 hours of the data
     delivered = query_one("SELECT deliveryDate FROM Machines WHERE machineId = ?", machine_id)[0]
     out.append(f"Service hours: the data covers only the last 30 days ({hours_all} hours, {n} of them productive). The "
                  f"machine's accumulated service hours since its delivery ({delivered}) are not in the data: never give these "
@@ -435,14 +435,14 @@ def tickets_section(machine_id: str) -> str:
     for ticket_id, created, kind, status, priority, owner, alarm_id, code in tickets:
         origin = f"for alarm {alarm_id} {code}" if alarm_id else "not originated by an alarm"
         parts.append(f"{ticket_id} {created} {kind} ({priority}, {status}, {owner}) {origin}")
-    # "how many tickets are still open?" got "2 open: TCK-0047 in progress; TCK-0033 closed, but..." (RESULTS.md
-    # section 40): the open ones counted here (Open, In progress, Waiting for parts = not Closed / Resolved)
-    # with the priority: "any critical ticket still open?" got "none" for TCK-0063 (Critical, Open) (RESULTS.md section 54)
+    # "how many tickets are still open?" got "2 open: TCK-0047 in progress; TCK-0033 closed, but...":
+    # the open ones counted here (Open, In progress, Waiting for parts = not Closed / Resolved)
+    # with the priority: "any critical ticket still open?" got "none" for TCK-0063 (Critical, Open)
     still_open = [f"{t[0]} ({t[3]}, {t[4]} priority, {t[5]}, " + (f"for alarm {t[6]} {t[7]})" if t[6] else "not originated by an alarm)")
                   for t in tickets if t[3] not in ("Closed", "Resolved")]
-    # counted here: "how many tickets were opened for an alarm?" got 4 of 5 (RESULTS.md section 48)
+    # counted here: "how many tickets were opened for an alarm?" got 4 of 5
     by_alarm = sum(1 for t in tickets if t[6])
-    # "how many tickets did the Plant Maintenance Manager follow?" got "3", then "exactly 2" (RESULTS.md section 60)
+    # "how many tickets did the Plant Maintenance Manager follow?" got "3", then "exactly 2"
     owners = defaultdict(list)
     for t in tickets:
         owners[t[5]].append(t[0])
@@ -452,12 +452,11 @@ def tickets_section(machine_id: str) -> str:
         for t in tickets:
             groups[t[column]].append(t[0])
         return "; ".join(f"{name} {len(ids)} ({', '.join(ids)})" for name, ids in sorted(groups.items(), key=lambda g: -len(g[1])))
-    # by type with the status: "open overhaul tickets?" listed TCK-0057, remote troubleshooting (RESULTS.md section 78)
+    # by type with the status: "open overhaul tickets?" listed TCK-0057, remote troubleshooting
     by_type = defaultdict(list)
     for t in tickets:
         by_type[t[2]].append(f"{t[0]} {t[3]}")
     # counted here: "how many tickets were closed or resolved?" got 4, then 5; "which scheduled tickets?" got the open ones
-    # (RESULTS.md section 66)
     done = [t[0] for t in tickets if t[3] in ("Closed", "Resolved")]
     return (f"Maintenance tickets: {len(tickets)} ({by_alarm} opened for an alarm, {len(tickets) - by_alarm} not originated "
             f"by an alarm) - " + "; ".join(parts) + ".\n"

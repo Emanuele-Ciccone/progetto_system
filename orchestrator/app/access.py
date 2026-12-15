@@ -62,7 +62,7 @@ def owners() -> tuple[dict, dict]:
 
 
 def names_other_company(text: str, company_id: str) -> bool:
-    """True if the text names something that belongs to another company (RESULTS.md section 72).
+    """True if the text names something that belongs to another company.
 
     Checked in the code: the LLM has only the user's own data, so it answered "no data for MCH-0001", or gave the
     user's own quotes as those of CMP-001. The assignment wants an explicit refusal, never an empty result.

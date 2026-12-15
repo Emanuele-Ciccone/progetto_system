@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 # each domain prepares its part of the prompt: (text with its rules and data, chunks that may become sources)
 # "none": greetings and requests about nothing of this machine. "Scrivimi una mail per il mio capo" went to commercial and a
-# technician got only a refusal; "Chi ha vinto la partita ieri?" went to telemetry (RESULTS.md section 44)
+# technician got only a refusal; "Chi ha vinto la partita ieri?" went to telemetry
 OFF_TOPIC_PROMPT = """You are the assistant of an operator of an AROL capping machine. You help only with this machine:
 its manual (procedures, maintenance, alarms), its data (status, production, alarms, tickets) and the company's quotes
 and orders. The user's message is not about these. Reply in one or two sentences in the user's language: greet or thank
@@ -66,12 +66,12 @@ For each alarm code the question asks about that the documentation section descr
 
 # what the answer node sees of the conversation: only the standalone question written by `condense`.
 # With the whole history the LLM copied its own old (wrong) answer instead of reading the current data,
-# and the chat memory keeps old answers across restarts (eval/RESULTS.md, section 21).
+# and the chat memory keeps old answers across restarts.
 HISTORY_MESSAGES = "standalone question only"
 
 
 # ids have a fixed number of digits; the LLM wrote "QTE-2026-012" for QTE-2026-0012 in every order summary, whatever
-# the wording of the data (RESULTS.md section 52): a missing leading zero is put back in the code
+# the wording of the data: a missing leading zero is put back in the code
 DATED_ID = re.compile(r"\b(QTE|ORD)-(\d{4})-(\d{1,3})(?!\d)")
 PLAIN_ID = re.compile(r"\b(ALM|TCK)-(\d{1,3})(?!\d)")
 # end of a text that may still become an id: held back while streaming
@@ -79,7 +79,7 @@ ID_TAIL = re.compile(r"\b(?:Q|QT|QTE|O|OR|ORD|A|AL|ALM|T|TC|TCK)(?:-\d{0,4}(?:-\
 
 
 # a line of the data written as a source: "[Tickets still open (not Closed or Resolved): 1 - TCK-0032 ...]", seen in
-# 7 answers of about 900 despite the rule "cite nothing else" (RESULTS.md section 74). Kept: manual pages ("p.83"),
+# 7 answers of about 900 despite the rule "cite nothing else". Kept: manual pages ("p.83"),
 # and short brackets of the manual tables ("[bar]", "[l]")
 DATA_REF = re.compile(r" ?\[(?![^\]]*(?:\.pdf|manual|\bpp?\.\s*\d))[^\[\]\n]{13,400}\]")
 # a bracket still open at the end of a text: held back while streaming, it may become a DATA_REF
@@ -95,11 +95,11 @@ CITATION = re.compile(r"( ?)\[([\w.-]*?\.pdf)\s+pp?\.\s*(\d+(?:\s*[,\-–]\s*(?:
 
 
 def fix_citations(text: str, citable: dict | None) -> str:
-    """Only pages the LLM was given: "p.192" for the intervals of p.194 (3 answers of 422 with citations, RESULTS.md
-    section 77). A printed page number becomes its PDF page; a page not given is removed, and the citation with it if
+    """Only pages the LLM was given: "p.192" for the intervals of p.194 (3 answers of 422 with citations).
+    A printed page number becomes its PDF page; a page not given is removed, and the citation with it if
     nothing is left. citable: {"doc": file name, "pages": [PDF pages given], "offset": PDF minus printed page or None}."""
     def fix(m):
-        if not citable:  # no manual page given at all: "[manual.pdf p.12]" in an answer from the machine data (section 78)
+        if not citable:  # no manual page given at all: "[manual.pdf p.12]" in an answer from the machine data
             return ""
         pages = []
         for n in map(int, re.findall(r"\d+", m[3])):
@@ -155,7 +155,7 @@ def build_graph(llm, checkpointer=None, pick_llm=None):
             return {"question": last}
         history = "\n".join(f"{'User' if m.type == 'human' else 'Assistant'}: {m.content}" for m in state["messages"][-6:])
         # "unchanged" and "keep the machine": after a quote answer naming the company, "the machine" became "the machine
-        # Farmaceutica del Ebro S.L. (CMP-003)" and the manual was not found (RESULTS.md section 75)
+        # Farmaceutica del Ebro S.L. (CMP-003)" and the manual was not found
         reply = llm.invoke([SystemMessage(CONDENSE_PROMPT), HumanMessage(history)])
         return {"question": reply.content.strip()}
 
@@ -167,7 +167,7 @@ def build_graph(llm, checkpointer=None, pick_llm=None):
                     "messages": [RemoveMessage(id=state["messages"][-1].id)]}
         routes = classify(llm, state["question"])
         # an alarm / ticket id is only in the telemetry data, a quote / order id only in the commercial data:
-        # "come risolvo gli allarmi ALM-0124 e ALM-0126?" went to the manual alone, which has no ids (RESULTS.md section 75)
+        # "come risolvo gli allarmi ALM-0124 e ALM-0126?" went to the manual alone, which has no ids
         for pattern, domain in ((r"\b(?:ALM|TCK)-\d", "telemetry"), (r"\b(?:QTE|ORD)-\d", "commercial")):
             if re.search(pattern, state["question"], re.I) and domain not in routes:
                 routes = [d for d in routes if d != "none"] + [domain]
@@ -201,7 +201,7 @@ def build_graph(llm, checkpointer=None, pick_llm=None):
             sections = "\n\n".join(f"=== {d.upper()} ===\n{t}" for d, t in texts.items())
             prompt = ANSWER_PROMPT.format(denied=refused, sections=sections)
         # read last: "Che tempo fa domani a Torino?" got an English "the manual does not contain..." despite the
-        # language rule at the top of the prompt (RESULTS.md section 37)
+        # language rule at the top of the prompt
         lang = documentation.language(state["question"])
         if lang:
             prompt += f"\n\nThe user's question is in {lang}: write the whole answer in {lang}."
